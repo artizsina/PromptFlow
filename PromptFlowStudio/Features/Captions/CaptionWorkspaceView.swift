@@ -8,6 +8,7 @@ struct CaptionWorkspaceView: View {
     private enum ImportMode { case video, srt, webVTT }
     @Environment(\.modelContext) private var context
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
     @Query private var scripts: [StudioScript]
     @State private var playback = MediaPlaybackController()
@@ -35,15 +36,25 @@ struct CaptionWorkspaceView: View {
     private var session: RecordingSession? { sessions.first { $0.id == environment.router.selectedRecordingSessionID } ?? sessions.first }
     private var linkedScript: StudioScript? { guard let id = session?.scriptID else { return nil }; return scripts.first { $0.id == id } }
 
-    var body: some View {
+    /// The whole workspace is taller than an iPhone, so it scrolls there instead of pushing the video off screen.
+    @ViewBuilder private var workspace: some View {
+        if sizeClass == .compact { ScrollView { panels } } else { panels }
+    }
+
+    private var panels: some View {
         VStack(spacing: 0) {
             CaptionMediaHeader(title: linkedScript?.title ?? "Caption Media", playback: playback, importProgress: importProgress, importVideo: chooseVideo, replaceVideo: chooseVideo, removeVideo: removeVideo)
             CaptionSourcePicker(hasVideo: playback.url != nil, hasScript: !(session?.scriptSnapshot.isEmpty ?? true), isWorking: isWorking, useScript: useScript, autoCaption: autoCaption, autoSync: autoSync, importSRT: { chooseSubtitle(.srt) }, importWebVTT: { chooseSubtitle(.webVTT) })
             if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } }.padding(.horizontal) }
             if let errorMessage { HStack { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning); Spacer(); Button("Dismiss") { self.errorMessage = nil } }.padding(10).background(StudioTheme.panel) }
             CaptionEditorView(editing: editing, selectedSegmentID: $selectedSegmentID, selectedIDs: $selectedIDs, playhead: Binding(get: { playback.currentTime }, set: { playback.seek(to: $0) }), preset: $preset, timelineZoom: $timelineZoom) { playback.seek(to: $0) }
-            HStack { Button("Reset Captions from Script", action: useScript).disabled(session?.scriptSnapshot.isEmpty ?? true); Button("Update Script from Captions") { showingScriptUpdate = true }.disabled(linkedScript == nil || editing.document.segments.isEmpty); Spacer(); Picker("Language", selection: $selectedLocaleIdentifier) { ForEach(speech.supportedLocales, id: \.identifier) { Text($0.localizedString(forIdentifier: $0.identifier) ?? $0.identifier).tag($0.identifier) } }.frame(maxWidth: 260) }.padding(10).background(StudioTheme.panel)
+            let footer = sizeClass == .compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
+            footer { Button("Reset Captions from Script", action: useScript).disabled(session?.scriptSnapshot.isEmpty ?? true); Button("Update Script from Captions") { showingScriptUpdate = true }.disabled(linkedScript == nil || editing.document.segments.isEmpty); if sizeClass != .compact { Spacer() }; Picker("Language", selection: $selectedLocaleIdentifier) { ForEach(speech.supportedLocales, id: \.identifier) { Text($0.localizedString(forIdentifier: $0.identifier) ?? $0.identifier).tag($0.identifier) } }.frame(maxWidth: 260) }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(StudioTheme.panel)
         }
+    }
+
+    var body: some View {
+        workspace
         .navigationTitle("Captions")
         .onAppear(perform: loadSession)
         .onChange(of: session?.id) { loadSession() }

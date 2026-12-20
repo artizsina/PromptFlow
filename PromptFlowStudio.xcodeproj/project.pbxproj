@@ -223,6 +223,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access records a video take while you use the prompter.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access records spoken audio with your video take.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Adding to your photo library saves your finished recordings there.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Photo library access lets you choose a video for captioning.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition creates and aligns captions from recorded audio.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -259,6 +260,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access records a video take while you use the prompter.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access records spoken audio with your video take.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Adding to your photo library saves your finished recordings there.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Photo library access lets you choose a video for captioning.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition creates and aligns captions from recorded audio.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;

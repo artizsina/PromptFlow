@@ -8,6 +8,7 @@ A native SwiftUI teleprompter and script workspace for iPhone, iPad, and Mac: wr
 - Script editor with autosave, word count, speaking time, and `## ` section markers
 - Teleprompter with countdown, speed, text size, margins, guide line, mirror mode, and drag to reposition
 - Front camera recording with the script scrolling beside the lens
+- Save finished videos to Photos or share them
 - Captions from the script or speech recognition, with timeline editing, styles, and subtitle export
 
 ## Build

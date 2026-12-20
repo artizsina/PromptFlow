@@ -41,6 +41,17 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<StudioScript>()), 4)
     }
 
+    func testVideoIsFoundAfterContainerMoves() throws {
+        let media = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: media) }
+        let moved = media.appendingPathComponent("take.mov"); try Data([1]).write(to: moved)
+        let stale = URL(fileURLWithPath: "/old-container/take.mov"), missing = URL(fileURLWithPath: "/old-container/gone.mov")
+        XCTAssertEqual(RecordingSession.resolveVideo(at: stale, in: media), moved)
+        XCTAssertEqual(RecordingSession.resolveVideo(at: moved, in: media), moved)
+        XCTAssertEqual(RecordingSession.resolveVideo(at: missing, in: media), missing)
+    }
+
     func testPresetDefaults() {
         let preset = TeleprompterPreset()
         XCTAssertEqual(preset.speed, 42)

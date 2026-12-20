@@ -46,7 +46,14 @@ import SwiftData
         get { CaptionAlignmentStatus(rawValue: alignmentStatusRaw) ?? .notRequested }
         set { alignmentStatusRaw = newValue.rawValue }
     }
-    var videoURL: URL? { videoReference.map(URL.init(fileURLWithPath:)) }
+    var videoURL: URL? { videoReference.map { Self.resolveVideo(at: URL(fileURLWithPath: $0)) } }
+
+    /// iOS moves the app's container when the app is updated, so a stored absolute path can go stale while the file is still in the media folder.
+    static func resolveVideo(at stored: URL, in directory: URL = URL.applicationSupportDirectory.appending(path: "PromptFlowStudio/Media")) -> URL {
+        guard !FileManager.default.fileExists(atPath: stored.path) else { return stored }
+        let current = directory.appendingPathComponent(stored.lastPathComponent)
+        return FileManager.default.fileExists(atPath: current.path) ? current : stored
+    }
 
     func resetCaptionsFromScript(using service: ScriptCaptionTimingService = ScriptCaptionTimingService()) {
         captionTrack = CaptionTrack(source: .prompterScript, document: service.makeCaptions(script: scriptSnapshot, duration: duration, events: playbackEvents))

@@ -10,12 +10,11 @@ struct PresetsView: View {
 
 struct StageView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.modelContext) private var context
     @Query private var projects: [StudioProject]
     @State private var showingRecorder = false
     private var project: StudioProject? { projects.first { $0.id == environment.router.selectedProjectID } ?? projects.first { !$0.isTrashed } }
     private var script: StudioScript? { project?.selectedScript }
-    var body: some View { VStack(spacing: 20) { Image(systemName: "video.fill").font(.system(size: 64)).foregroundStyle(.secondary); Text("Stage Recording").font(.largeTitle.bold()); Text(script == nil ? "Choose a project with a script before recording." : "Record a camera take linked to \(script?.title ?? "the selected script").").foregroundStyle(.secondary); Button("Record Linked Take") { showingRecorder = true }.buttonStyle(.borderedProminent).disabled(project == nil || script == nil) }.padding().navigationTitle("Stage").recorderCover(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker) { session in context.insert(session); try? context.save(); environment.router.selectedRecordingSessionID = session.id; environment.router.destination = .captions } } } }
+    var body: some View { VStack(spacing: 20) { Image(systemName: "video.fill").font(.system(size: 64)).foregroundStyle(.secondary); Text("Stage Recording").font(.largeTitle.bold()); Text(script == nil ? "Choose a project with a script before recording." : "Record a camera take linked to \(script?.title ?? "the selected script").").foregroundStyle(.secondary); Button("Record Linked Take") { showingRecorder = true }.buttonStyle(.borderedProminent).disabled(project == nil || script == nil) }.padding().navigationTitle("Stage").recorderCover(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker) } } }
 }
 
 struct SettingsView: View {

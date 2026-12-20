@@ -1,9 +1,13 @@
 import AVFoundation
+import AVKit
+import SwiftData
 import SwiftUI
 
 /// Records with the front camera while the script scrolls at the top of the screen, close to the lens.
 struct RecordingView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Environment(AppEnvironment.self) private var environment
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage("defaultSpeed") private var speed = 42.0
     @AppStorage("recordingFontSize") private var fontSize = 30.0
@@ -13,15 +17,32 @@ struct RecordingView: View {
     @State private var engine = TeleprompterEngine()
     @State private var recordsAfterCountdown = false
     let script: String
-    let onFinished: (RecordingSession) -> Void
 
-    init(projectID: UUID, scriptID: UUID, scriptSnapshot: String, tracker: PrompterPlaybackTracker, onFinished: @escaping (RecordingSession) -> Void) {
+    init(projectID: UUID, scriptID: UUID, scriptSnapshot: String, tracker: PrompterPlaybackTracker) {
         _model = State(initialValue: RecordingViewModel(projectID: projectID, scriptID: scriptID, scriptSnapshot: scriptSnapshot, tracker: tracker))
         script = scriptSnapshot
-        self.onFinished = onFinished
     }
 
     var body: some View {
+        Group {
+            if let session = model.completedSession, let url = session.videoURL {
+                RecordedTakeView(url: url, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() })
+            } else { recorder }
+        }
+        .onChange(of: model.completedSession?.id, initial: true) { if let session = model.completedSession { store(session) } }
+        .environment(\.colorScheme, .dark)
+        #if os(macOS)
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 560, idealHeight: 640)
+        #endif
+    }
+
+    /// Stores the take as soon as it exists, so leaving the review screen can never lose it.
+    private func store(_ session: RecordingSession) {
+        context.insert(session); try? context.save()
+        environment.router.selectedRecordingSessionID = session.id
+    }
+
+    private var recorder: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 ScriptOverlay(script: script, fontSize: fontSize, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
@@ -34,17 +55,12 @@ struct RecordingView: View {
         }
         .background { CameraPreview(recorder: model.recorder).background(.black).ignoresSafeArea() }
         .overlay { if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 110, weight: .bold)).foregroundStyle(.white).shadow(radius: 8).accessibilityLabel("Starting in \(value)") } }
-        .environment(\.colorScheme, .dark)
         .task { engine.speed = speed; setIdleTimerDisabled(true); await model.prepare() }
         .onChange(of: speed) { _, value in engine.speed = value; if model.tracker.isTracking { model.tracker.record(.scrollSpeedChanged, position: scriptPosition, speed: value) } }
         .onChange(of: engine.offset) { model.tracker.recordPosition(scriptPosition) }
         .onChange(of: engine.state) { _, state in stateChanged(to: state) }
-        .onChange(of: model.completedSession?.id) { if let session = model.completedSession { onFinished(session); dismiss() } }
         .onDisappear { engine.stop(); model.recorder.stopSession(); setIdleTimerDisabled(false) }
         .interactiveDismissDisabled(isRecording)
-        #if os(macOS)
-        .frame(minWidth: 640, idealWidth: 760, minHeight: 560, idealHeight: 640)
-        #endif
     }
 
     private var controls: some View {
@@ -98,6 +114,26 @@ struct RecordingView: View {
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = disabled
         #endif
+    }
+}
+
+/// Shown right after a take: watch it, save it to Photos or share it.
+private struct RecordedTakeView: View {
+    let url: URL
+    let done: () -> Void
+    let editCaptions: () -> Void
+    @State private var player = AVPlayer()
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack { Text("Your Take").font(StudioType.sectionTitle); Spacer(); Button("Done", action: done).keyboardShortcut(.cancelAction) }
+            VideoPlayer(player: player).clipShape(RoundedRectangle(cornerRadius: StudioTheme.radius))
+            VideoSaveBar(url: url)
+            Button(action: editCaptions) { Label("Add Captions", systemImage: "captions.bubble").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
+        }
+        .padding(18).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.ignoresSafeArea())
+        .onAppear { player.replaceCurrentItem(with: AVPlayerItem(url: url)) }
+        .onDisappear { player.pause() }
     }
 }
 

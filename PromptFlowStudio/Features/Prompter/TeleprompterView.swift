@@ -3,7 +3,6 @@ import SwiftUI
 
 struct TeleprompterView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.modelContext) private var context
     @Query private var projects: [StudioProject]
     @State private var controlsVisible = true
     @AppStorage("defaultFontSize") private var fontSize = 48.0
@@ -46,7 +45,7 @@ struct TeleprompterView: View {
         }
         .onChange(of: engine.speed) { _, speed in defaultSpeed = speed; if environment.prompterPlaybackTracker.isTracking { environment.prompterPlaybackTracker.record(.scrollSpeedChanged, position: scriptPosition, speed: speed) } }
         .onChange(of: engine.offset) { _, _ in environment.prompterPlaybackTracker.recordPosition(scriptPosition) }
-        .recorderCover(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker) { session in context.insert(session); try? context.save(); environment.router.selectedRecordingSessionID = session.id; environment.router.destination = .captions } } }
+        .recorderCover(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker) } }
         .accessibilityAction(named: "Play or pause") { engine.toggle() }
     }
 
