@@ -25,14 +25,24 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
         guard camera else { state = .denied("Camera access is required to record a take."); return }
         guard microphone else { state = .denied("Microphone access is required to record spoken audio."); return }
         do {
-            captureSession.beginConfiguration(); captureSession.sessionPreset = .high
-            defer { captureSession.commitConfiguration() }
-            guard let cameraDevice = Self.presenterCamera(), let audioDevice = AVCaptureDevice.default(for: .audio) else { state = .failed("A camera or microphone is not available."); return }
-            let cameraInput = try AVCaptureDeviceInput(device: cameraDevice), audioInput = try AVCaptureDeviceInput(device: audioDevice)
-            guard captureSession.canAddInput(cameraInput), captureSession.canAddInput(audioInput), captureSession.canAddOutput(movieOutput) else { state = .failed("The recording session could not be configured."); return }
-            captureSession.addInput(cameraInput); captureSession.addInput(audioInput); captureSession.addOutput(movieOutput)
-            configured = true; self.cameraDevice = cameraDevice; followDeviceRotation(); captureSession.startRunning(); state = .ready
-        } catch { state = .failed(error.localizedDescription) }
+            // AVFoundation raises an exception if startRunning is called before commitConfiguration, so configure first and start afterwards.
+            captureSession.beginConfiguration()
+            let failure = try configureInputsAndOutput()
+            captureSession.commitConfiguration()
+            if let failure { state = .failed(failure); return }
+            configured = true; followDeviceRotation(); captureSession.startRunning(); state = .ready
+        } catch { captureSession.commitConfiguration(); state = .failed(error.localizedDescription) }
+    }
+
+    /// Adds the presenter camera, the microphone and the movie output. Returns a message when the device cannot record.
+    private func configureInputsAndOutput() throws -> String? {
+        captureSession.sessionPreset = .high
+        guard let cameraDevice = Self.presenterCamera(), let audioDevice = AVCaptureDevice.default(for: .audio) else { return "A camera or microphone is not available." }
+        let cameraInput = try AVCaptureDeviceInput(device: cameraDevice), audioInput = try AVCaptureDeviceInput(device: audioDevice)
+        guard captureSession.canAddInput(cameraInput), captureSession.canAddInput(audioInput), captureSession.canAddOutput(movieOutput) else { return "The recording session could not be configured." }
+        captureSession.addInput(cameraInput); captureSession.addInput(audioInput); captureSession.addOutput(movieOutput)
+        self.cameraDevice = cameraDevice
+        return nil
     }
 
     func startRecording(to url: URL, completion: @escaping (Result<URL, Error>) -> Void) {
@@ -52,7 +62,7 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
         guard let cameraDevice, let previewLayer else { return }
         let coordinator = AVCaptureDevice.RotationCoordinator(device: cameraDevice, previewLayer: previewLayer)
         rotationCoordinator = coordinator
-        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] coordinator, _ in
+        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { @Sendable [weak self] coordinator, _ in
             let angle = coordinator.videoRotationAngleForHorizonLevelPreview
             Task { @MainActor in self?.rotate(self?.previewLayer?.connection, to: angle) }
         }
