@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable final class RecordingViewModel {
     let recorder: CameraRecorderService
-    private let tracker: PrompterPlaybackTracker
+    let tracker: PrompterPlaybackTracker
     private let projectID: UUID
     private let scriptID: UUID
     private let scriptSnapshot: String
