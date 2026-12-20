@@ -1,0 +1,122 @@
+import SwiftData
+import SwiftUI
+
+struct LibraryView: View {
+    let mode: StudioDestination
+    @Environment(\.modelContext) private var context
+    @Environment(AppEnvironment.self) private var environment
+    @Query(sort: \StudioProject.modifiedAt, order: .reverse) private var projects: [StudioProject]
+    @State private var model = LibraryModel()
+    @State private var grid = true
+    @State private var showingImportInfo = false
+    @FocusState private var searchFocused: Bool
+
+    var shownProjects: [StudioProject] {
+        model.filtered(projects, includeTrash: mode == .trash, favoritesOnly: mode == .favorites)
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject, importProject: { showingImportInfo = true })
+            Divider()
+            Group {
+                if shownProjects.isEmpty { emptyState }
+                else if grid { ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 18)], spacing: 18) { ForEach(shownProjects) { project in ProjectCard(project: project, isSelected: environment.router.selectedProjectID == project.id, select: { select(project) }, favorite: { toggleFavorite(project) }, trash: { toggleTrash(project) }) } }.padding(22).frame(maxWidth: StudioTheme.contentWidth) }.frame(maxWidth: .infinity) }
+                else { List(shownProjects) { project in ProjectRow(project: project, isSelected: environment.router.selectedProjectID == project.id).contentShape(Rectangle()).onTapGesture { select(project) }.swipeActions { Button(mode == .trash ? "Restore" : "Trash") { toggleTrash(project) } } }.listStyle(.inset) }
+            }
+        }
+        .background(StudioTheme.canvas)
+        .navigationTitle(mode.rawValue)
+        .onReceive(NotificationCenter.default.publisher(for: .newProject)) { _ in createProject() }
+        .onChange(of: environment.router.findRequested) { searchFocused = true }
+        .alert("Import is not available yet", isPresented: $showingImportInfo) { Button("OK", role: .cancel) {} } message: { Text("Import remains outside the current product scope. Your existing projects are unchanged.") }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if model.query.isEmpty && mode != .trash {
+            StudioEmptyState(title: emptyTitle, message: emptyMessage, systemImage: "doc.text", actionTitle: "Create Project", action: createProject)
+        } else {
+            StudioEmptyState(title: emptyTitle, message: emptyMessage, systemImage: mode == .trash ? "trash" : "magnifyingglass")
+        }
+    }
+
+    private var emptyTitle: String { if mode == .trash { return "Nothing in Trash" }; if !model.query.isEmpty { return "No Matches" }; if mode == .favorites { return "No Favorites Yet" }; return "A clear space for your next story" }
+    private var emptyMessage: String { if mode == .trash { return "Projects moved here can be restored when you need them." }; if !model.query.isEmpty { return "Try another title or phrase from your script." }; if mode == .favorites { return "Favorite important projects to keep them close." }; return "Create a project, shape your script, and move naturally into prompting." }
+
+    private func createProject() {
+        let script = StudioScript(title: "Main Script")
+        let project = StudioProject(scripts: [script]); project.selectedScriptID = script.id
+        context.insert(project); try? context.save(); select(project)
+    }
+    private func select(_ project: StudioProject) { environment.router.selectedProjectID = project.id; environment.router.destination = .editor }
+    private func toggleFavorite(_ project: StudioProject) { project.isFavorite.toggle(); project.modifiedAt = .now; try? context.save() }
+    private func toggleTrash(_ project: StudioProject) { project.isTrashed.toggle(); project.modifiedAt = .now; try? context.save() }
+}
+
+private struct LibraryCommandBar: View {
+    @Binding var query: String
+    @Binding var sort: ProjectSort
+    @Binding var favoritesOnly: Bool
+    @Binding var grid: Bool
+    var searchFocused: FocusState<Bool>.Binding
+    let filterAvailable: Bool
+    let newProject: () -> Void
+    let importProject: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            controls
+            ScrollView(.horizontal, showsIndicators: false) { controls.frame(minWidth: 760) }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(StudioTheme.panel)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search projects", text: $query).textFieldStyle(.plain).focused(searchFocused); if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search") } }
+                .padding(.horizontal, 11).frame(width: 230, height: 34).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.compactRadius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.compactRadius).stroke(StudioTheme.separator))
+            Divider().frame(height: 22)
+            Button(action: newProject) { Label("New Project", systemImage: "plus") }.buttonStyle(.borderedProminent).keyboardShortcut("n", modifiers: .command)
+            Button(action: importProject) { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(.bordered).help("Import is not available in this version")
+            Spacer(minLength: 8)
+            Picker("Sort", selection: $sort) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 118).accessibilityLabel("Sort projects")
+            Button { favoritesOnly.toggle() } label: { Image(systemName: favoritesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }.buttonStyle(.bordered).disabled(!filterAvailable).accessibilityLabel("Filter favorites").accessibilityValue(favoritesOnly ? "On" : "Off")
+            Picker("Layout", selection: $grid) { Image(systemName: "square.grid.2x2").tag(true); Image(systemName: "list.bullet").tag(false) }.pickerStyle(.segmented).labelsHidden().frame(width: 86).accessibilityLabel("Project layout")
+        }.controlSize(.small)
+    }
+}
+
+private struct ProjectCard: View {
+    let project: StudioProject; let isSelected: Bool; let select: () -> Void; let favorite: () -> Void; let trash: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+    var body: some View {
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).fill(StudioTheme.selection)
+                    Image(systemName: thumbnailIcon).font(.system(size: 34, weight: .light)).foregroundStyle(.tint).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text(project.modifiedAt, format: .dateTime.month(.abbreviated).day()).font(StudioType.metadata).padding(7).background(.regularMaterial, in: Capsule()).padding(10)
+                }.frame(height: 104)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack { Text(project.title).font(StudioType.cardTitle).lineLimit(1); Spacer(); Image(systemName: project.isFavorite ? "star.fill" : "star").foregroundStyle(project.isFavorite ? .yellow : .secondary) }
+                    Text(project.combinedText.isEmpty ? "No script text yet" : project.combinedText).font(.callout).lineLimit(2).foregroundStyle(.secondary).frame(minHeight: 38, alignment: .top)
+                    HStack(spacing: 6) { ForEach(tags, id: \.self) { StudioStatusBadge(title: $0, color: .secondary) } }
+                    HStack { Label("\(project.wordCount)", systemImage: "text.word.spacing"); Spacer(); Label(Duration.seconds(project.estimatedDuration).formatted(.time(pattern: .minuteSecond)), systemImage: "clock") }.font(StudioType.metadata).foregroundStyle(.secondary)
+                }
+            }.padding(14).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.radius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.radius).stroke(isSelected ? Color.accentColor : StudioTheme.separator, lineWidth: isSelected ? 2 : 0.5))
+        }
+        .buttonStyle(.plain).contentShape(RoundedRectangle(cornerRadius: StudioTheme.radius)).scaleEffect(isHovered && !reduceMotion ? 1.012 : 1).shadow(color: StudioTheme.shadow.opacity(isHovered || isSelected ? 1 : 0.55), radius: isHovered || isSelected ? 18 : 8, y: isHovered || isSelected ? 8 : 3).animation(reduceMotion ? nil : .smooth(duration: 0.2), value: isHovered).onHover { isHovered = $0 }
+        .contextMenu { Button(project.isFavorite ? "Remove Favorite" : "Favorite", action: favorite); Button(project.isTrashed ? "Restore" : "Move to Trash", action: trash) }
+        .accessibilityHint("Opens the project editor").accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+    private var thumbnailIcon: String { if project.wordCount == 0 { return "doc" }; if project.selectedScript?.sections.isEmpty == false { return "text.alignleft" }; return project.wordCount > 500 ? "doc.richtext" : "text.page" }
+    private var tags: [String] { var values = [project.scripts.count == 1 ? "1 script" : "\(project.scripts.count) scripts"]; let sections = project.selectedScript?.sections.count ?? 0; if sections > 0 { values.append("\(sections) sections") }; if project.isFavorite { values.append("Favorite") }; return Array(values.prefix(2)) }
+}
+
+private struct ProjectRow: View {
+    let project: StudioProject; let isSelected: Bool
+    var body: some View { HStack(spacing: 12) { Image(systemName: project.isFavorite ? "star.fill" : "doc.text").foregroundStyle(project.isFavorite ? .yellow : .accentColor).frame(width: 28, height: 28).background(StudioTheme.selection, in: RoundedRectangle(cornerRadius: 7)); VStack(alignment: .leading, spacing: 3) { Text(project.title).font(StudioType.cardTitle); Text("\(project.wordCount) words · \(project.scripts.count) scripts").font(StudioType.metadata).foregroundStyle(.secondary) }; Spacer(); Text(project.modifiedAt, style: .relative).font(StudioType.metadata).foregroundStyle(.secondary) }.padding(.vertical, 6).frame(minHeight: 50).listRowBackground(isSelected ? StudioTheme.selection : Color.clear).accessibilityAddTraits(isSelected ? .isSelected : []) }
+}

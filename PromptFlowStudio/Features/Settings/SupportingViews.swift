@@ -1,0 +1,29 @@
+import AVFoundation
+import SwiftData
+import SwiftUI
+
+struct PresetsView: View {
+    @Environment(\.modelContext) private var context
+    @Query private var presets: [TeleprompterPreset]
+    var body: some View { Group { if presets.isEmpty { StudioEmptyState(title: "No Presets", message: "Save speed and text settings for repeatable prompting.", systemImage: "slider.horizontal.3") } else { List(presets) { preset in VStack(alignment: .leading) { Text(preset.name).font(.headline); Text("Speed \(Int(preset.speed)) · Text \(Int(preset.fontSize)) pt").foregroundStyle(.secondary) } } } }.navigationTitle("Presets").toolbar { Button { context.insert(TeleprompterPreset()); try? context.save() } label: { Label("New Preset", systemImage: "plus") } } }
+}
+
+struct StageView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.modelContext) private var context
+    @Query private var projects: [StudioProject]
+    @State private var showingRecorder = false
+    private var project: StudioProject? { projects.first { $0.id == environment.router.selectedProjectID } ?? projects.first { !$0.isTrashed } }
+    private var script: StudioScript? { project?.selectedScript }
+    var body: some View { VStack(spacing: 20) { Image(systemName: "video.fill").font(.system(size: 64)).foregroundStyle(.secondary); Text("Stage Recording").font(.largeTitle.bold()); Text(script == nil ? "Choose a project with a script before recording." : "Record a camera take linked to \(script?.title ?? "the selected script").").foregroundStyle(.secondary); Button("Record Linked Take") { showingRecorder = true }.buttonStyle(.borderedProminent).disabled(project == nil || script == nil) }.padding().navigationTitle("Stage").sheet(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker, engine: environment.teleprompter) { session in context.insert(session); try? context.save(); environment.router.selectedRecordingSessionID = session.id; environment.router.destination = .captions } } } }
+}
+
+struct SettingsView: View {
+    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("defaultSpeed") private var speed = 42.0
+    @AppStorage("defaultFontSize") private var fontSize = 48.0
+    @AppStorage("didCompleteOnboarding") private var didCompleteOnboarding = false
+    var body: some View { Form { Section("Appearance") { Picker("Theme", selection: $appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") } }; Section("Prompter Defaults") { LabeledContent("Speed") { Slider(value: $speed, in: 10...120).frame(minWidth: 180) }; LabeledContent("Font Size") { Slider(value: $fontSize, in: 28...96).frame(minWidth: 180) } }; Section("Capabilities") { CapabilityRow(name: "Speech recognition", available: true); CapabilityRow(name: "Media import and subtitle export", available: true); CapabilityRow(name: "Remote control", available: false) }; Section("Help") { Button("Show Welcome Again") { didCompleteOnboarding = false } } }.formStyle(.grouped).navigationTitle("Settings").preferredColorScheme(appearance == "dark" ? .dark : (appearance == "light" ? .light : nil)) }
+}
+
+private struct CapabilityRow: View { let name: String; let available: Bool; var body: some View { HStack { Text(name); Spacer(); StudioStatusBadge(title: available ? "Available" : "Coming Later", color: available ? StudioTheme.success : .secondary) } } }
