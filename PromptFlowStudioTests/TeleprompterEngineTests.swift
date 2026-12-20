@@ -21,6 +21,19 @@ import XCTest
         XCTAssertEqual(engine.state, .idle)
     }
 
+    func testToggleUsesCountdownAndCancelsIt() {
+        let engine = TeleprompterEngine(); engine.maximumOffset = 100; engine.countdownSeconds = 3
+        engine.toggle(); XCTAssertEqual(engine.state, .countingDown(3))
+        engine.toggle(); XCTAssertEqual(engine.state, .idle)
+        engine.countdownSeconds = 0; engine.toggle(); XCTAssertEqual(engine.state, .playing)
+        engine.countdownSeconds = 3; engine.toggle(); engine.toggle(); XCTAssertEqual(engine.state, .playing)
+    }
+
+    func testPauseCancelsCountdown() {
+        let engine = TeleprompterEngine(); engine.maximumOffset = 100; engine.start(countdown: 3)
+        engine.pause(); XCTAssertEqual(engine.state, .idle)
+    }
+
     func testSpeedChangesApplyImmediately() {
         let engine = TeleprompterEngine(); engine.maximumOffset = 100; engine.speed = 10; engine.start(); engine.advance(by: 1)
         engine.speed = 20; engine.advance(by: 1); XCTAssertEqual(engine.offset, 30)

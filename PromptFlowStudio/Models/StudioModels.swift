@@ -42,6 +42,16 @@ enum ScriptMetrics {
     var combinedText: String { orderedScripts.map(\.body).joined(separator: "\n") }
     var wordCount: Int { ScriptMetrics.wordCount(in: combinedText) }
     var estimatedDuration: TimeInterval { ScriptMetrics.estimatedDuration(for: combinedText) }
+
+    /// Inserts an independent copy of this project and its scripts, keeping the folder and selection.
+    @discardableResult func duplicate(in context: ModelContext) -> StudioProject {
+        let copies = orderedScripts.map { StudioScript(title: $0.title, body: $0.body, orderIndex: $0.orderIndex) }
+        let copy = StudioProject(title: "\(title) Copy", scripts: copies)
+        copy.selectedScriptID = zip(orderedScripts, copies).first { $0.0.id == selectedScriptID }?.1.id ?? copies.first?.id
+        context.insert(copy)
+        copy.folder = folder
+        return copy
+    }
 }
 
 @Model final class StudioScript {
@@ -63,6 +73,9 @@ enum ScriptMetrics {
 }
 
 @Model final class StudioFolder {
+    /// Offered when filing a project. A folder is only created once the user picks it.
+    static let suggestedNames = ["Course", "YouTube", "Short Videos"]
+
     @Attribute(.unique) var id: UUID
     var name: String
     var createdAt: Date

@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(AppEnvironment.self) private var environment
     @Query(sort: \StudioProject.modifiedAt, order: .reverse) private var projects: [StudioProject]
+    @Query(sort: \StudioFolder.name) private var folders: [StudioFolder]
     @State private var model = LibraryModel()
     @State private var grid = true
     @State private var showingImportInfo = false
@@ -18,12 +19,12 @@ struct LibraryView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject, importProject: { showingImportInfo = true })
+            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, folderID: $model.folderID, folders: folders, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject, importProject: { showingImportInfo = true })
             Divider()
             Group {
                 if shownProjects.isEmpty { emptyState }
-                else if grid { ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 18)], spacing: 18) { ForEach(shownProjects) { project in ProjectCard(project: project, isSelected: environment.router.selectedProjectID == project.id, select: { select(project) }, favorite: { toggleFavorite(project) }, trash: { toggleTrash(project) }) } }.padding(22).frame(maxWidth: StudioTheme.contentWidth) }.frame(maxWidth: .infinity) }
-                else { List(shownProjects) { project in ProjectRow(project: project, isSelected: environment.router.selectedProjectID == project.id).contentShape(Rectangle()).onTapGesture { select(project) }.swipeActions { Button(mode == .trash ? "Restore" : "Trash") { toggleTrash(project) } } }.listStyle(.inset) }
+                else if grid { ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 18)], spacing: 18) { ForEach(shownProjects) { project in ProjectCard(project: project, isSelected: environment.router.selectedProjectID == project.id, select: { select(project) }, menu: { projectMenu(project) }) } }.padding(22).frame(maxWidth: StudioTheme.contentWidth) }.frame(maxWidth: .infinity) }
+                else { List(shownProjects) { project in ProjectRow(project: project, isSelected: environment.router.selectedProjectID == project.id).contentShape(Rectangle()).onTapGesture { select(project) }.contextMenu { projectMenu(project) }.swipeActions { Button(mode == .trash ? "Restore" : "Trash") { toggleTrash(project) } } }.listStyle(.inset) }
             }
         }
         .background(StudioTheme.canvas)
@@ -34,20 +35,38 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if model.query.isEmpty && mode != .trash {
+        if model.query.isEmpty && model.folderID == nil && mode != .trash {
             StudioEmptyState(title: emptyTitle, message: emptyMessage, systemImage: "doc.text", actionTitle: "Create Project", action: createProject)
         } else {
             StudioEmptyState(title: emptyTitle, message: emptyMessage, systemImage: mode == .trash ? "trash" : "magnifyingglass")
         }
     }
 
-    private var emptyTitle: String { if mode == .trash { return "Nothing in Trash" }; if !model.query.isEmpty { return "No Matches" }; if mode == .favorites { return "No Favorites Yet" }; return "A clear space for your next story" }
-    private var emptyMessage: String { if mode == .trash { return "Projects moved here can be restored when you need them." }; if !model.query.isEmpty { return "Try another title or phrase from your script." }; if mode == .favorites { return "Favorite important projects to keep them close." }; return "Create a project, shape your script, and move naturally into prompting." }
+    private var emptyTitle: String { if mode == .trash { return "Nothing in Trash" }; if !model.query.isEmpty { return "No Matches" }; if model.folderID != nil { return "Nothing in This Folder" }; if mode == .favorites { return "No Favorites Yet" }; return "A clear space for your next story" }
+    private var emptyMessage: String { if mode == .trash { return "Projects moved here can be restored when you need them." }; if !model.query.isEmpty { return "Try another title or phrase from your script." }; if model.folderID != nil { return "Choose another folder, or file a project here from its context menu." }; if mode == .favorites { return "Favorite important projects to keep them close." }; return "Create a project, shape your script, and move naturally into prompting." }
+
+    @ViewBuilder private func projectMenu(_ project: StudioProject) -> some View {
+        Button(project.isFavorite ? "Remove Favorite" : "Favorite", systemImage: "star") { toggleFavorite(project) }
+        if !project.isTrashed {
+            Button("Duplicate", systemImage: "plus.square.on.square") { project.duplicate(in: context); try? context.save() }
+            Menu("Move to Folder", systemImage: "folder") {
+                ForEach(folders) { folder in Button(folder.name) { move(project, to: folder) } }
+                ForEach(StudioFolder.suggestedNames.filter { name in !folders.contains { $0.name == name } }, id: \.self) { name in Button(name) { move(project, toNewFolder: name) } }
+                if project.folder != nil { Divider(); Button("Remove from Folder") { move(project, to: nil) } }
+            }
+        }
+        Button(project.isTrashed ? "Restore" : "Move to Trash", systemImage: project.isTrashed ? "arrow.uturn.backward" : "trash") { toggleTrash(project) }
+    }
+
+    private func move(_ project: StudioProject, to folder: StudioFolder?) { project.folder = folder; project.modifiedAt = .now; try? context.save() }
+    private func move(_ project: StudioProject, toNewFolder name: String) { let folder = StudioFolder(name: name); context.insert(folder); move(project, to: folder) }
 
     private func createProject() {
         let script = StudioScript(title: "Main Script")
         let project = StudioProject(scripts: [script]); project.selectedScriptID = script.id
-        context.insert(project); try? context.save(); select(project)
+        context.insert(project)
+        project.folder = folders.first { $0.id == model.folderID }
+        try? context.save(); select(project)
     }
     private func select(_ project: StudioProject) { environment.router.selectedProjectID = project.id; environment.router.destination = .editor }
     private func toggleFavorite(_ project: StudioProject) { project.isFavorite.toggle(); project.modifiedAt = .now; try? context.save() }
@@ -58,6 +77,8 @@ private struct LibraryCommandBar: View {
     @Binding var query: String
     @Binding var sort: ProjectSort
     @Binding var favoritesOnly: Bool
+    @Binding var folderID: UUID?
+    let folders: [StudioFolder]
     @Binding var grid: Bool
     var searchFocused: FocusState<Bool>.Binding
     let filterAvailable: Bool
@@ -81,6 +102,7 @@ private struct LibraryCommandBar: View {
             Button(action: newProject) { Label("New Project", systemImage: "plus") }.buttonStyle(.borderedProminent).keyboardShortcut("n", modifiers: .command)
             Button(action: importProject) { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(.bordered).help("Import is not available in this version")
             Spacer(minLength: 8)
+            if !folders.isEmpty { Picker("Folder", selection: $folderID) { Text("All Folders").tag(UUID?.none); ForEach(folders) { Text($0.name).tag(UUID?.some($0.id)) } }.labelsHidden().frame(width: 130).accessibilityLabel("Filter by folder") }
             Picker("Sort", selection: $sort) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 118).accessibilityLabel("Sort projects")
             Button { favoritesOnly.toggle() } label: { Image(systemName: favoritesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }.buttonStyle(.bordered).disabled(!filterAvailable).accessibilityLabel("Filter favorites").accessibilityValue(favoritesOnly ? "On" : "Off")
             Picker("Layout", selection: $grid) { Image(systemName: "square.grid.2x2").tag(true); Image(systemName: "list.bullet").tag(false) }.pickerStyle(.segmented).labelsHidden().frame(width: 86).accessibilityLabel("Project layout")
@@ -88,8 +110,8 @@ private struct LibraryCommandBar: View {
     }
 }
 
-private struct ProjectCard: View {
-    let project: StudioProject; let isSelected: Bool; let select: () -> Void; let favorite: () -> Void; let trash: () -> Void
+private struct ProjectCard<MenuItems: View>: View {
+    let project: StudioProject; let isSelected: Bool; let select: () -> Void; @ViewBuilder let menu: () -> MenuItems
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     var body: some View {
@@ -109,11 +131,11 @@ private struct ProjectCard: View {
             }.padding(14).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.radius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.radius).stroke(isSelected ? Color.accentColor : StudioTheme.separator, lineWidth: isSelected ? 2 : 0.5))
         }
         .buttonStyle(.plain).contentShape(RoundedRectangle(cornerRadius: StudioTheme.radius)).scaleEffect(isHovered && !reduceMotion ? 1.012 : 1).shadow(color: StudioTheme.shadow.opacity(isHovered || isSelected ? 1 : 0.55), radius: isHovered || isSelected ? 18 : 8, y: isHovered || isSelected ? 8 : 3).animation(reduceMotion ? nil : .smooth(duration: 0.2), value: isHovered).onHover { isHovered = $0 }
-        .contextMenu { Button(project.isFavorite ? "Remove Favorite" : "Favorite", action: favorite); Button(project.isTrashed ? "Restore" : "Move to Trash", action: trash) }
+        .contextMenu { menu() }
         .accessibilityHint("Opens the project editor").accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
     private var thumbnailIcon: String { if project.wordCount == 0 { return "doc" }; if project.selectedScript?.sections.isEmpty == false { return "text.alignleft" }; return project.wordCount > 500 ? "doc.richtext" : "text.page" }
-    private var tags: [String] { var values = [project.scripts.count == 1 ? "1 script" : "\(project.scripts.count) scripts"]; let sections = project.selectedScript?.sections.count ?? 0; if sections > 0 { values.append("\(sections) sections") }; if project.isFavorite { values.append("Favorite") }; return Array(values.prefix(2)) }
+    private var tags: [String] { var values = [project.scripts.count == 1 ? "1 script" : "\(project.scripts.count) scripts"]; let sections = project.selectedScript?.sections.count ?? 0; if sections > 0 { values.append("\(sections) sections") }; if let folder = project.folder { values.insert(folder.name, at: 0) }; if project.isFavorite { values.append("Favorite") }; return Array(values.prefix(2)) }
 }
 
 private struct ProjectRow: View {

@@ -24,6 +24,23 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(scripts.isEmpty)
     }
 
+    @MainActor func testDuplicateCopiesScriptsIndependently() throws {
+        let container = try StudioPersistence.inMemory(), context = container.mainContext
+        let folder = StudioFolder(name: "Course"); context.insert(folder)
+        let first = StudioScript(title: "One", body: "one", orderIndex: 0), second = StudioScript(title: "Two", body: "two", orderIndex: 1)
+        let original = StudioProject(title: "Talk", selectedScriptID: second.id, scripts: [first, second])
+        context.insert(original); original.folder = folder
+        let copy = original.duplicate(in: context); try context.save()
+        XCTAssertEqual(copy.title, "Talk Copy")
+        XCTAssertEqual(copy.orderedScripts.map(\.body), ["one", "two"])
+        XCTAssertEqual(copy.selectedScript?.title, "Two")
+        XCTAssertNotEqual(copy.selectedScriptID, second.id)
+        XCTAssertEqual(copy.folder?.id, folder.id)
+        copy.selectedScript?.body = "changed"
+        XCTAssertEqual(second.body, "two")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<StudioScript>()), 4)
+    }
+
     func testPresetDefaults() {
         let preset = TeleprompterPreset()
         XCTAssertEqual(preset.speed, 42)

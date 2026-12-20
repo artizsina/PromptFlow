@@ -7,11 +7,12 @@ enum ProjectSort: String, CaseIterable, Identifiable { case modified = "Modified
     var query = ""
     var sort: ProjectSort = .modified
     var showFavoritesOnly = false
+    var folderID: UUID?
 
     func filtered(_ projects: [StudioProject], includeTrash: Bool = false, favoritesOnly: Bool? = nil) -> [StudioProject] {
         let favorites = favoritesOnly ?? showFavoritesOnly
         return projects.filter { project in
-            project.isTrashed == includeTrash && (!favorites || project.isFavorite) &&
+            project.isTrashed == includeTrash && (!favorites || project.isFavorite) && (folderID == nil || project.folder?.id == folderID) &&
             (query.isEmpty || project.title.localizedCaseInsensitiveContains(query) || project.combinedText.localizedCaseInsensitiveContains(query))
         }.sorted { lhs, rhs in
             switch sort {

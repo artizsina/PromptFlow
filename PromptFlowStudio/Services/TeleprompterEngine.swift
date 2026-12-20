@@ -7,6 +7,8 @@ enum TeleprompterState: Equatable { case idle, countingDown(Int), playing, pause
     private(set) var state: TeleprompterState = .idle
     private(set) var offset: Double = 0
     var speed: Double = 42
+    /// Applied when playback starts from idle or finished. Resuming from pause is immediate.
+    var countdownSeconds: Int = 0
     var maximumOffset: Double = 0 { didSet { offset = min(max(0, offset), max(0, maximumOffset)) } }
     private var countdownTask: Task<Void, Never>?
 
@@ -28,9 +30,18 @@ enum TeleprompterState: Equatable { case idle, countingDown(Int), playing, pause
         }
     }
 
-    func pause() { if state == .playing { state = .paused } }
+    func pause() {
+        if case .countingDown = state { cancelCountdown() }
+        if state == .playing { state = .paused }
+    }
     func resume() { if state == .paused { state = .playing } }
-    func toggle() { state == .playing ? pause() : (state == .paused ? resume() : start()) }
+    func toggle() {
+        switch state {
+        case .playing, .countingDown: pause()
+        case .paused: resume()
+        case .idle, .finished: start(countdown: countdownSeconds)
+        }
+    }
     func restart() { cancelCountdown(); offset = 0; state = .idle }
     func stop() { cancelCountdown(); state = .idle }
     func cancelCountdown() { countdownTask?.cancel(); countdownTask = nil; if case .countingDown = state { state = .idle } }

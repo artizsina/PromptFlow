@@ -6,9 +6,12 @@ struct TeleprompterView: View {
     @Environment(\.modelContext) private var context
     @Query private var projects: [StudioProject]
     @State private var controlsVisible = true
-    @State private var fontSize = 48.0
-    @State private var mirrored = false
-    @State private var lastDate: Date?
+    @AppStorage("defaultFontSize") private var fontSize = 48.0
+    @AppStorage("defaultSpeed") private var defaultSpeed = 42.0
+    @AppStorage("countdownSeconds") private var countdownSeconds = 3
+    @AppStorage("horizontalMargins") private var horizontalMargins = 24.0
+    @AppStorage("showGuideLine") private var showGuideLine = true
+    @AppStorage("mirrorMode") private var mirrored = false
     @State private var showingRecorder = false
     @State private var manualStartOffset: Double?
 
@@ -22,15 +25,18 @@ struct TeleprompterView: View {
             if let script, !script.body.isEmpty {
                 GeometryReader { geometry in
                     TimelineView(.animation(paused: engine.state != .playing)) { timeline in
-                        Text(script.body).font(.system(size: fontSize, weight: .medium)).foregroundStyle(.white).lineSpacing(fontSize * 0.42).frame(maxWidth: min(900, geometry.size.width - 48), alignment: .leading).fixedSize(horizontal: false, vertical: true).scaleEffect(x: mirrored ? -1 : 1, y: 1).offset(y: geometry.size.height * 0.42 - engine.offset).frame(maxWidth: .infinity, alignment: .top).onChange(of: timeline.date) { old, new in engine.advance(by: min(0.1, max(0, new.timeIntervalSince(old)))) }
-                    }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 4).onChanged { value in if manualStartOffset == nil { manualStartOffset = engine.offset }; engine.manuallyPosition(at: (manualStartOffset ?? engine.offset) - value.translation.height) }.onEnded { _ in if environment.prompterPlaybackTracker.isTracking { environment.prompterPlaybackTracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }; manualStartOffset = nil }).onAppear { engine.maximumOffset = max(1, CGFloat(script.body.count) / 2.2) }.onChange(of: fontSize) { engine.maximumOffset = max(1, CGFloat(script.body.count) * fontSize / 105) }
+                        Text(script.body).font(.system(size: fontSize, weight: .medium)).foregroundStyle(.white).lineSpacing(fontSize * 0.42).frame(maxWidth: min(900, max(120, geometry.size.width - horizontalMargins * 2)), alignment: .leading).fixedSize(horizontal: false, vertical: true).onGeometryChange(for: Double.self) { $0.size.height } action: { engine.maximumOffset = max(1, $0) }.scaleEffect(x: mirrored ? -1 : 1, y: 1).offset(y: geometry.size.height * 0.42 - engine.offset).frame(maxWidth: .infinity, alignment: .top).onChange(of: timeline.date) { old, new in engine.advance(by: min(0.1, max(0, new.timeIntervalSince(old)))) }
+                    }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 4).onChanged { value in if manualStartOffset == nil { manualStartOffset = engine.offset }; engine.manuallyPosition(at: (manualStartOffset ?? engine.offset) - value.translation.height) }.onEnded { _ in if environment.prompterPlaybackTracker.isTracking { environment.prompterPlaybackTracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }; manualStartOffset = nil })
                 }
-                Rectangle().fill(.red.opacity(0.65)).frame(height: 2).allowsHitTesting(false)
+                if showGuideLine { Rectangle().fill(.red.opacity(0.65)).frame(height: 2).allowsHitTesting(false) }
             } else { StudioEmptyState(title: "No Script", message: "Choose a project with script text in the Editor.", systemImage: "text.viewfinder").foregroundStyle(.white) }
             if controlsVisible { controls }
             if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 120, weight: .bold)).foregroundStyle(.white).accessibilityLabel("Starting in \(value)") }
         }
         .contentShape(Rectangle()).onTapGesture { controlsVisible.toggle() }
+        .onAppear { engine.speed = defaultSpeed; engine.countdownSeconds = countdownSeconds }
+        .onChange(of: defaultSpeed) { _, speed in engine.speed = speed }
+        .onChange(of: countdownSeconds) { _, seconds in engine.countdownSeconds = seconds }
         .onDisappear { engine.pause(); setIdleTimerDisabled(false) }
         .onChange(of: engine.state) { _, state in
             setIdleTimerDisabled(state == .playing)
@@ -38,7 +44,7 @@ struct TeleprompterView: View {
             let position = scriptPosition
             switch state { case .playing: environment.prompterPlaybackTracker.record(.resumed, position: position, speed: engine.speed); case .paused: environment.prompterPlaybackTracker.record(.paused, position: position, speed: engine.speed); case .finished, .idle: break; case .countingDown: break }
         }
-        .onChange(of: engine.speed) { _, speed in if environment.prompterPlaybackTracker.isTracking { environment.prompterPlaybackTracker.record(.scrollSpeedChanged, position: scriptPosition, speed: speed) } }
+        .onChange(of: engine.speed) { _, speed in defaultSpeed = speed; if environment.prompterPlaybackTracker.isTracking { environment.prompterPlaybackTracker.record(.scrollSpeedChanged, position: scriptPosition, speed: speed) } }
         .onChange(of: engine.offset) { _, _ in environment.prompterPlaybackTracker.recordPosition(scriptPosition) }
         .sheet(isPresented: $showingRecorder) { if let project, let script { RecordingView(projectID: project.id, scriptID: script.id, scriptSnapshot: script.body, tracker: environment.prompterPlaybackTracker, engine: engine) { session in context.insert(session); try? context.save(); environment.router.selectedRecordingSessionID = session.id; environment.router.destination = .captions } } }
         .accessibilityAction(named: "Play or pause") { engine.toggle() }
