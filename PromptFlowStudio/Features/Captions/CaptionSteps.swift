@@ -41,7 +41,7 @@ struct CaptionPlaybackBar: View {
 struct CaptionStyleStrip: View {
     @Binding var preset: CaptionPreset
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollViewReader { reader in ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(CaptionPreset.builtIns) { style in
                     let selected = style.name == preset.name
@@ -50,8 +50,25 @@ struct CaptionStyleStrip: View {
                         .background(selected ? Color.accentColor : StudioTheme.panel, in: Capsule())
                         .foregroundStyle(selected ? Color.white : Color.primary)
                         .accessibilityAddTraits(selected ? .isSelected : [])
+                        .id(style.name)
                 }
             }
+        }
+        // Keeps the chosen style in view, including one picked on an earlier visit.
+        .onAppear { reader.scrollTo(preset.name, anchor: .center) }
+        }
+    }
+}
+
+/// One slider that makes any style's captions smaller or bigger.
+struct CaptionSizeSlider: View {
+    @Binding var size: Double
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "textformat.size.smaller").foregroundStyle(.secondary).accessibilityHidden(true)
+            Slider(value: $size, in: 0.5...1.6, step: 0.05).accessibilityLabel("Caption size").accessibilityValue("\(Int((size * 100).rounded())) percent")
+            Image(systemName: "textformat.size.larger").foregroundStyle(.secondary).accessibilityHidden(true)
+            Button("Reset") { size = 1 }.buttonStyle(.borderless).font(.subheadline).disabled(abs(size - 1) < 0.01)
         }
     }
 }

@@ -4,6 +4,8 @@ struct RenderableCaptionWord: Equatable, Sendable, Identifiable {
     var id: UUID
     var text: String
     var isHighlighted: Bool
+    /// The word has already been said, for styles that show words as they are spoken.
+    var isSpoken = false
 }
 
 struct RenderableCaptionLine: Equatable, Sendable, Identifiable {
@@ -27,8 +29,10 @@ struct CaptionRenderer: Sendable {
         if let override = segment.styleOverride { if let fontSize = override.fontSize { effectivePreset.fontSize = fontSize }; if let textColor = override.textColor { effectivePreset.textColor = textColor } }
         let tokens = capitalizedTokens(segment.text, style: effectivePreset.capitalization)
         let activeWordOrder = segment.timedWords.first(where: { $0.contains(time) })?.order
+        let wordMode = effectivePreset.highlightMode == .word
         let words = tokens.enumerated().map { index, token in
-            RenderableCaptionWord(id: segment.timedWords.first(where: { $0.order == index })?.id ?? stableID(segmentID: segment.id, index: index), text: token, isHighlighted: effectivePreset.highlightMode == .word && activeWordOrder == index)
+            let timed = segment.timedWords.first(where: { $0.order == index })
+            return RenderableCaptionWord(id: timed?.id ?? stableID(segmentID: segment.id, index: index), text: token, isHighlighted: wordMode && activeWordOrder == index, isSpoken: wordMode && (timed.map { $0.endTime <= time } ?? false))
         }
         let wrapped = wrap(words: words, maximumWordsPerLine: effectivePreset.maximumWordsPerLine, maximumLines: effectivePreset.lineMode == .oneLine ? 1 : 2)
         return RenderableCaptionState(segmentID: segment.id, lines: wrapped.enumerated().map { index, line in RenderableCaptionLine(id: index, words: line, isHighlighted: effectivePreset.highlightMode == .line) }, preset: effectivePreset)

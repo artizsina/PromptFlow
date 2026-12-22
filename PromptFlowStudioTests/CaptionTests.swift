@@ -34,8 +34,8 @@ final class CaptionTests: XCTestCase {
     }
 
     func testBuiltInPresetDefaults() throws {
-        XCTAssertEqual(CaptionPreset.builtIns.count, 7)
-        XCTAssertEqual(CaptionPreset.builtIns.map(\.name), ["Clean Minimal", "Bold Creator", "News Lower Third", "Karaoke", "Podcast", "Cinematic", "High Contrast"])
+        XCTAssertEqual(CaptionPreset.builtIns.count, 14)
+        XCTAssertEqual(CaptionPreset.builtIns.map(\.name), ["Clean Minimal", "Bold Creator", "Pop", "Highlighter", "Neon Glow", "Word by Word", "Purple Box", "Underline", "Fire", "News Lower Third", "Karaoke", "Podcast", "Cinematic", "High Contrast"])
         let clean = try XCTUnwrap(CaptionPreset.builtIns.first)
         XCTAssertEqual(clean.maximumWordsPerLine, 6); XCTAssertEqual(clean.screenPosition, .lowerThird); XCTAssertTrue(clean.isBuiltIn)
     }

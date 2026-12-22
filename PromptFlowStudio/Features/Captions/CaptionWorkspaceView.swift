@@ -33,6 +33,7 @@ struct CaptionWorkspaceView: View {
     @State private var videoAspect: CGFloat = 9.0 / 16.0
     @State private var showingFineTune = false
     @State private var showingSubtitleExport = false
+    @AppStorage("captionSize") private var captionSize = 1.0
     @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
@@ -44,6 +45,8 @@ struct CaptionWorkspaceView: View {
 
     private var hasScript: Bool { !(session?.scriptSnapshot.isEmpty ?? true) }
     private var hasCaptions: Bool { !editing.document.segments.isEmpty }
+    /// The chosen style at the chosen size, as shown on the video and saved into it.
+    private var shownPreset: CaptionPreset { var style = preset; style.fontSize = preset.fontSize * captionSize; return style }
 
     /// One column, top to bottom: pick a take, watch it with captions on it, make captions, pick a style, fix lines, save.
     private var panels: some View {
@@ -51,7 +54,7 @@ struct CaptionWorkspaceView: View {
             VStack(alignment: .leading, spacing: 18) {
                 if !sessions.isEmpty { takePicker }
                 if playback.url != nil {
-                    CaptionVideoStage(playback: playback, document: editing.document, preset: preset, aspectRatio: videoAspect)
+                    CaptionVideoStage(playback: playback, document: editing.document, preset: shownPreset, aspectRatio: videoAspect)
                     CaptionPlaybackBar(playback: playback)
                 } else { noVideo }
                 if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } } }
@@ -107,10 +110,11 @@ struct CaptionWorkspaceView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Style").font(StudioType.sectionTitle)
             CaptionStyleStrip(preset: $preset)
+            CaptionSizeSlider(size: $captionSize)
         }
         VStack(alignment: .leading, spacing: 8) {
             Text("Save").font(StudioType.sectionTitle)
-            if let url = playback.url { CaptionedVideoBar(videoURL: url, document: editing.document, preset: preset) }
+            if let url = playback.url { CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset) }
         }
         VStack(alignment: .leading, spacing: 4) {
             HStack {
