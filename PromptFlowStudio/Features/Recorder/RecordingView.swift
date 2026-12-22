@@ -3,7 +3,7 @@ import AVKit
 import SwiftData
 import SwiftUI
 
-/// Records with the front camera while the script scrolls at the top of the screen, close to the lens.
+/// Records with the front camera, or the microphone alone, while the script scrolls at the top of the screen, close to the lens.
 struct RecordingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -20,15 +20,15 @@ struct RecordingView: View {
     @State private var saveError: String?
     let script: String
 
-    init(projectID: UUID, scriptID: UUID, scriptSnapshot: String, tracker: PrompterPlaybackTracker) {
-        _model = State(initialValue: RecordingViewModel(projectID: projectID, scriptID: scriptID, scriptSnapshot: scriptSnapshot, tracker: tracker))
+    init(projectID: UUID, scriptID: UUID, scriptSnapshot: String, tracker: PrompterPlaybackTracker, mode: RecordingMode = .camera) {
+        _model = State(initialValue: RecordingViewModel(projectID: projectID, scriptID: scriptID, scriptSnapshot: scriptSnapshot, tracker: tracker, mode: mode))
         script = scriptSnapshot
     }
 
     var body: some View {
         Group {
             if let session = model.completedSession, let url = session.videoURL {
-                RecordedTakeView(url: url, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() })
+                RecordedTakeView(url: url, isVoice: model.mode == .voice, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() })
             } else { recorder }
         }
         .onChange(of: model.completedSession?.id, initial: true) { if let session = model.completedSession { store(session) } }
@@ -51,13 +51,17 @@ struct RecordingView: View {
             VStack(spacing: 0) {
                 ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
                     .frame(maxWidth: 560)
-                    .frame(height: geometry.size.height * (verticalSizeClass == .compact ? 0.5 : 0.4))
+                    .frame(height: geometry.size.height * (verticalSizeClass == .compact ? 0.5 : (model.mode == .voice ? 0.55 : 0.4)))
                     .padding(.horizontal, 12)
                 Spacer(minLength: 0)
+                if let voice = model.voice { VoiceLevelMeter(level: voice.level, isRecording: isRecording); Spacer(minLength: 0) }
                 controls
             }.frame(maxWidth: .infinity)
         }
-        .background { CameraPreview(recorder: model.recorder).background(.black).ignoresSafeArea() }
+        .background {
+            if let camera = model.camera { CameraPreview(recorder: camera).background(.black).ignoresSafeArea() }
+            else { LinearGradient(colors: [Color(white: 0.1), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+        }
         .overlay { if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 110, weight: .bold)).foregroundStyle(.white).shadow(radius: 8).accessibilityLabel("Starting in \(value)") } }
         .task { engine.speed = speed; setIdleTimerDisabled(true); await model.prepare() }
         .onChange(of: speed) { _, value in engine.speed = value; if model.tracker.isTracking { model.tracker.record(.scrollSpeedChanged, position: scriptPosition, speed: value) } }
@@ -82,9 +86,9 @@ struct RecordingView: View {
                     Image(systemName: isRecording || recordsAfterCountdown ? "stop.fill" : "circle.fill").font(.system(size: 28)).foregroundStyle(.red).frame(width: 68, height: 68).background(.white, in: Circle())
                 }.buttonStyle(.plain).disabled(!canToggleRecording).opacity(canToggleRecording ? 1 : 0.4).accessibilityLabel(isRecording ? "Stop recording" : (recordsAfterCountdown ? "Cancel countdown" : "Start recording"))
                 Spacer()
-                if model.recorder.canSwitchCamera {
-                    StudioIconButton(systemImage: "arrow.triangle.2.circlepath.camera", label: model.recorder.cameraPosition == .front ? "Switch to back camera" : "Switch to front camera") { model.recorder.switchCamera() }
-                        .disabled(model.recorder.state != .ready || recordsAfterCountdown)
+                if let camera = model.camera, camera.canSwitchCamera {
+                    StudioIconButton(systemImage: "arrow.triangle.2.circlepath.camera", label: camera.cameraPosition == .front ? "Switch to back camera" : "Switch to front camera") { camera.switchCamera() }
+                        .disabled(camera.state != .ready || recordsAfterCountdown)
                 } else {
                     Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
                 }
@@ -118,7 +122,7 @@ struct RecordingView: View {
         }
     }
 
-    private var statusText: String { switch model.recorder.state { case .idle: "Preparing camera…"; case .requestingPermission: "Waiting for camera and microphone access…"; case .ready: recordsAfterCountdown ? "Look at the camera. Recording starts after the countdown." : "Ready. Read from the top and look at the camera."; case .recording: "Recording"; case .finishing: "Finishing recording…"; case let .denied(message), let .failed(message): message } }
+    private var statusText: String { switch model.recorder.state { case .idle: model.mode == .voice ? "Preparing microphone…" : "Preparing camera…"; case .requestingPermission: model.mode == .voice ? "Waiting for microphone access…" : "Waiting for camera and microphone access…"; case .ready: model.mode == .voice ? (recordsAfterCountdown ? "Recording starts after the countdown." : "Ready. Read from the top in your own voice.") : (recordsAfterCountdown ? "Look at the camera. Recording starts after the countdown." : "Ready. Read from the top and look at the camera."); case .recording: "Recording"; case .finishing: "Finishing recording…"; case let .denied(message), let .failed(message): message } }
     private var scriptPosition: Double { engine.maximumOffset > 0 ? min(1, max(0, engine.offset / engine.maximumOffset)) : 0 }
     private func setIdleTimerDisabled(_ disabled: Bool) {
         #if os(iOS)
@@ -130,15 +134,20 @@ struct RecordingView: View {
 /// Shown right after a take: watch it, save it to Photos or share it.
 private struct RecordedTakeView: View {
     let url: URL
+    var isVoice = false
     let done: () -> Void
     let editCaptions: () -> Void
     @State private var player = AVPlayer()
 
     var body: some View {
         VStack(spacing: 16) {
-            HStack { Text("Your Take").font(StudioType.sectionTitle); Spacer(); Button("Done", action: done).keyboardShortcut(.cancelAction) }
-            VideoPlayer(player: player).clipShape(RoundedRectangle(cornerRadius: StudioTheme.radius))
-            VideoSaveBar(url: url)
+            HStack { Text(isVoice ? "Your Recording" : "Your Take").font(StudioType.sectionTitle); Spacer(); Button("Done", action: done).keyboardShortcut(.cancelAction) }
+            VideoPlayer(player: player) {
+                if isVoice { Image(systemName: "waveform").font(.system(size: 64, weight: .light)).foregroundStyle(.white.opacity(0.6)).allowsHitTesting(false).accessibilityHidden(true) }
+            }.clipShape(RoundedRectangle(cornerRadius: StudioTheme.radius))
+            // Photos keeps videos only, so a voice recording is shared or saved to Files instead.
+            if isVoice { ShareLink(item: url) { Label("Share or Save to Files", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.borderedProminent) }
+            else { VideoSaveBar(url: url) }
             Button(action: editCaptions) { Label("Add Captions", systemImage: "captions.bubble").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
         }
         .padding(18).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.ignoresSafeArea())
@@ -208,3 +217,18 @@ private struct CameraPreview: NSViewRepresentable {
     final class PreviewView: NSView { let previewLayer = AVCaptureVideoPreviewLayer(); override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; previewLayer.videoGravity = .resizeAspectFill; layer = previewLayer }; required init?(coder: NSCoder) { nil } }
 }
 #endif
+
+/// A microphone that swells with your voice, so you can see the recording hears you.
+private struct VoiceLevelMeter: View {
+    let level: Double
+    let isRecording: Bool
+    var body: some View {
+        ZStack {
+            Circle().fill(.red.opacity(isRecording ? 0.25 : 0.1)).frame(width: 96, height: 96).scaleEffect(1 + level * 0.6).animation(.easeOut(duration: 0.08), value: level)
+            Circle().fill(.white.opacity(0.1)).frame(width: 96, height: 96)
+            Image(systemName: "mic.fill").font(.system(size: 38)).foregroundStyle(isRecording ? .red : .white)
+        }
+        .frame(height: 160)
+        .accessibilityElement().accessibilityLabel(isRecording ? "Recording your voice" : "Microphone ready")
+    }
+}

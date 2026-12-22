@@ -112,9 +112,12 @@ struct CaptionWorkspaceView: View {
             CaptionStyleStrip(preset: $preset)
             CaptionSizeSlider(size: $captionSize)
         }
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Save").font(StudioType.sectionTitle)
-            if let url = playback.url { CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset) }
+        // A voice recording has no picture to draw captions on; its captions leave as a subtitle file from the options menu.
+        if let url = playback.url, url.pathExtension.lowercased() != "m4a" {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Save").font(StudioType.sectionTitle)
+                CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset)
+            }
         }
         VStack(alignment: .leading, spacing: 4) {
             HStack {
