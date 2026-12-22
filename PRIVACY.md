@@ -39,7 +39,6 @@ A video or caption file leaves the app only when you save it to Photos or share 
 ## Deleting your information
 
 - **Delete Take** in Captions deletes a recording's video and captions.
-- **Remove Video** deletes a take's video file.
 - **Delete Permanently** and **Empty Trash** in Trash delete projects for good.
 - Deleting the app deletes everything it stored on your device.
 

@@ -16,7 +16,6 @@ struct CaptionExportView: View {
                 Button { prepareExport(format: .srt) } label: { Label("Export SRT", systemImage: "doc.badge.arrow.up") }.disabled(exporter.validate(document) != nil)
                 Button { prepareExport(format: .webVTT) } label: { Label("Export WebVTT", systemImage: "doc.badge.arrow.up") }.disabled(exporter.validate(document) != nil)
             }
-            Section("Video") { LabeledContent("Burned-in captions") { StudioStatusBadge(title: "Future Capability") }; Text("Video rendering is intentionally unavailable until the recording pipeline is implemented.").font(.callout).foregroundStyle(.secondary) }
             if let errorMessage { Section { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning) } }
         }.formStyle(.grouped).fileExporter(isPresented: $isExporting, document: exportDocument, contentType: .plainText, defaultFilename: filename) { result in if case let .failure(error) = result { errorMessage = error.localizedDescription } }
     }

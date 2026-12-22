@@ -32,7 +32,7 @@ enum ScreenshotSamples {
                 let duration = 24.0
                 let take = RecordingSession(projectID: launch.id, scriptID: script.id, videoReference: path, duration: duration, scriptSnapshot: script.body)
                 let timed = ScriptCaptionTimingService().makeCaptions(script: script.body, duration: duration, events: [])
-                take.captionTrack = CaptionTrack(source: .prompterScript, document: CaptionSegmentationService().segment(document: timed, settings: CaptionSegmentationSettings(), source: .prompterScript))
+                if !UserDefaults.standard.bool(forKey: "ScreenshotNoCaptions") { take.captionTrack = CaptionTrack(source: .prompterScript, document: CaptionSegmentationService().segment(document: timed, settings: CaptionSegmentationSettings(), source: .prompterScript)) }
                 context.insert(take)
             }
         }
