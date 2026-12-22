@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import Speech
 import SwiftData
@@ -8,7 +9,6 @@ struct CaptionWorkspaceView: View {
     private enum ImportMode { case video, srt, webVTT }
     @Environment(\.modelContext) private var context
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
     @Query private var scripts: [StudioScript]
     @State private var playback = MediaPlaybackController()
@@ -30,6 +30,11 @@ struct CaptionWorkspaceView: View {
     @State private var workTask: Task<Void, Never>?
     @State private var pendingReplacement: (() -> Void)?
     @State private var takeToDelete: RecordingSession?
+    @State private var videoAspect: CGFloat = 9.0 / 16.0
+    @State private var showingFineTune = false
+    @State private var showingSubtitleExport = false
+    @AppStorage("captionSize") private var captionSize = 1.0
+    @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
     @State private var showingPhotoPicker = false
@@ -38,39 +43,124 @@ struct CaptionWorkspaceView: View {
     private var session: RecordingSession? { sessions.first { $0.id == environment.router.selectedRecordingSessionID } ?? sessions.first }
     private var linkedScript: StudioScript? { guard let id = session?.scriptID else { return nil }; return scripts.first { $0.id == id } }
 
-    /// The whole workspace is taller than an iPhone, so it scrolls there instead of pushing the video off screen.
-    @ViewBuilder private var workspace: some View {
-        if sizeClass == .compact { ScrollView { panels } } else { panels }
+    private var hasScript: Bool { !(session?.scriptSnapshot.isEmpty ?? true) }
+    private var hasCaptions: Bool { !editing.document.segments.isEmpty }
+    /// The chosen style at the chosen size, as shown on the video and saved into it.
+    private var shownPreset: CaptionPreset { var style = preset; style.fontSize = preset.fontSize * captionSize; return style }
+
+    /// One column, top to bottom: pick a take, watch it with captions on it, make captions, pick a style, fix lines, save.
+    private var panels: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if !sessions.isEmpty { takePicker }
+                if playback.url != nil {
+                    CaptionVideoStage(playback: playback, document: editing.document, preset: shownPreset, aspectRatio: videoAspect)
+                    CaptionPlaybackBar(playback: playback)
+                } else { noVideo }
+                if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } } }
+                if let errorMessage { HStack(alignment: .top) { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning); Spacer(); Button("Dismiss") { self.errorMessage = nil } }.padding(12).background(StudioTheme.panel, in: RoundedRectangle(cornerRadius: 12)) }
+                if playback.url != nil && !isWorking {
+                    if hasCaptions { captionSteps } else { makeCaptions }
+                }
+            }
+            .padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
+        }
     }
 
-    private var panels: some View {
-        VStack(spacing: 0) {
-            if !sessions.isEmpty { takePicker }
-            CaptionMediaHeader(title: linkedScript?.title ?? "Caption Media", playback: playback, importProgress: importProgress, importVideo: chooseVideo, replaceVideo: chooseVideo, removeVideo: removeVideo)
-            CaptionSourcePicker(hasVideo: playback.url != nil, hasScript: !(session?.scriptSnapshot.isEmpty ?? true), isWorking: isWorking, useScript: { confirmReplacement(useScript) }, autoCaption: { confirmReplacement(autoCaption) }, autoSync: { confirmReplacement(autoSync) }, importSRT: { confirmReplacement { chooseSubtitle(.srt) } }, importWebVTT: { confirmReplacement { chooseSubtitle(.webVTT) } })
-            if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } }.padding(.horizontal) }
-            if let errorMessage { HStack { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning); Spacer(); Button("Dismiss") { self.errorMessage = nil } }.padding(10).background(StudioTheme.panel) }
-            CaptionEditorView(editing: editing, selectedSegmentID: $selectedSegmentID, selectedIDs: $selectedIDs, playhead: Binding(get: { playback.currentTime }, set: { playback.seek(to: $0) }), preset: $preset, timelineZoom: $timelineZoom) { playback.seek(to: $0) }
-            let footer = sizeClass == .compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
-            footer { Button("Reset Captions from Script") { confirmReplacement(useScript) }.disabled(session?.scriptSnapshot.isEmpty ?? true); Button("Update Script from Captions") { showingScriptUpdate = true }.disabled(linkedScript == nil || editing.document.segments.isEmpty); if sizeClass != .compact { Spacer() }; Picker("Language", selection: $selectedLocaleIdentifier) { ForEach(speech.supportedLocales, id: \.identifier) { Text($0.localizedString(forIdentifier: $0.identifier) ?? $0.identifier).tag($0.identifier) } }.frame(maxWidth: 260) }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(StudioTheme.panel)
+    private var noVideo: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "video.badge.plus").font(.system(size: 40, weight: .light)).foregroundStyle(.secondary)
+            Text("Record a take with the Prompter, or import a video, to add captions.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+            if let importProgress { ProgressView(value: importProgress) { Text("Importing video…").font(.caption) } }
+            else { Button(action: chooseVideo) { Label("Import Video", systemImage: "square.and.arrow.down") }.buttonStyle(.borderedProminent) }
+        }.frame(maxWidth: .infinity).padding(24).background(StudioTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Shown when a take has no captions yet: two plain choices for where the words come from.
+    private var makeCaptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add captions").font(StudioType.sectionTitle)
+            if hasScript {
+                choice("From My Script", detail: "Uses the script you read, timed to your take.", systemImage: "text.page", prominent: true, action: useScript)
+            }
+            choice("From My Voice", detail: "Listens to the take and writes down what you said.", systemImage: "waveform", prominent: !hasScript, action: autoCaption)
+            Menu {
+                if hasScript { Button("Match My Script to My Voice", systemImage: "arrow.triangle.2.circlepath", action: autoSync) }
+                Button("Import SRT File", systemImage: "doc") { chooseSubtitle(.srt) }
+                Button("Import WebVTT File", systemImage: "doc") { chooseSubtitle(.webVTT) }
+            } label: { Label("More ways", systemImage: "ellipsis.circle") }
+        }
+    }
+
+    private func choice(_ title: String, detail: String, systemImage: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: systemImage).font(.title2).frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) { Text(title).font(.headline); Text(detail).font(.callout).opacity(0.8) }
+                Spacer()
+            }.padding(14).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(prominent ? Color.white : Color.primary)
+        .background(prominent ? Color.accentColor : StudioTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Shown once a take has captions: style, the lines themselves, and saving.
+    @ViewBuilder private var captionSteps: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Style").font(StudioType.sectionTitle)
+            CaptionStyleStrip(preset: $preset)
+            CaptionSizeSlider(size: $captionSize)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Save").font(StudioType.sectionTitle)
+            if let url = playback.url { CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset) }
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Captions").font(StudioType.sectionTitle)
+                Spacer()
+                Button { editing.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(!editing.canUndo)
+                Menu {
+                    Section("Start over") {
+                        if hasScript { Button("From My Script", systemImage: "text.page") { confirmReplacement(useScript) } }
+                        Button("From My Voice", systemImage: "waveform") { confirmReplacement(autoCaption) }
+                        if hasScript { Button("Match My Script to My Voice", systemImage: "arrow.triangle.2.circlepath") { confirmReplacement(autoSync) } }
+                        Button("Import Subtitle File", systemImage: "doc") { confirmReplacement { chooseSubtitle(.srt) } }
+                    }
+                    Section {
+                        Button("Fine-Tune Timing and Style", systemImage: "slider.horizontal.3") { showingFineTune = true }
+                        Button("Export Subtitle File", systemImage: "square.and.arrow.up") { showingSubtitleExport = true }
+                        if linkedScript != nil { Button("Update Script from Captions", systemImage: "text.badge.checkmark") { showingScriptUpdate = true } }
+                        if let url = playback.url { ShareLink(item: url) { Label("Share Video Without Captions", systemImage: "video") } }
+                    }
+                } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44) }.accessibilityLabel("Caption options")
+            }
+            CaptionLineList(editing: editing, currentTime: playback.currentTime) { playback.seek(to: $0) }
+                .background(StudioTheme.panel, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
     var body: some View {
-        workspace
+        panels
+        .background(StudioTheme.canvas)
         .navigationTitle("Captions")
-        .onAppear(perform: loadSession)
+        .onAppear { if let saved = CaptionPreset.builtIns.first(where: { $0.name == captionStyleName }) { preset = saved }; loadSession() }
+        .onChange(of: preset.name) { _, name in captionStyleName = name }
+        .onDisappear { playback.pause() }
+        .sheet(isPresented: $showingFineTune) { fineTune }
+        .sheet(isPresented: $showingSubtitleExport) { NavigationStack { CaptionExportView(document: editing.document).navigationTitle("Subtitle File").toolbar { Button("Done") { showingSubtitleExport = false } } } }
         .onChange(of: session?.id) { loadSession() }
         .onChange(of: playback.currentTime) { _, time in selectedSegmentID = editing.document.segment(at: time)?.id }
         .onChange(of: editing.document) { _, _ in if let source = session?.captionSource, source != .none { saveTrack(source: source) } }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: importMode == .video ? [.movie] : [.plainText]) { result in handleImport(result) }
         .sheet(isPresented: $showingScriptUpdate) { ScriptUpdateConfirmationView(script: linkedScript?.body ?? "", captions: editing.document.orderedSegments.map(\.text).joined(separator: "\n")) { updateScript() } }
-        .sheet(isPresented: $showingAutoCaptionSetup) { AutoCaptionSetupView(languageIdentifier: $selectedLocaleIdentifier, settings: segmentationSettings, locales: speech.supportedLocales) { settings in segmentationSettings = settings; preset.lineMode = settings.maxLines == 1 ? .oneLine : .twoLines; workTask?.cancel(); workTask = Task { await transcribe(alignToScript: false) } } }
-        .confirmationDialog("Replace the current captions?", isPresented: Binding(get: { pendingReplacement != nil }, set: { if !$0 { pendingReplacement = nil } }), titleVisibility: .visible) {
+        .sheet(isPresented: $showingAutoCaptionSetup) { autoCaptionSetup }
+        .alert("Replace the current captions?", isPresented: Binding(get: { pendingReplacement != nil }, set: { if !$0 { pendingReplacement = nil } })) {
             Button("Replace Captions", role: .destructive) { let action = pendingReplacement; pendingReplacement = nil; action?() }
             Button("Cancel", role: .cancel) { pendingReplacement = nil }
         } message: { Text("Your edited captions will be replaced. You can still use Undo afterwards.") }
-        .confirmationDialog("Delete this take?", isPresented: Binding(get: { takeToDelete != nil }, set: { if !$0 { takeToDelete = nil } }), titleVisibility: .visible) {
+        .alert("Delete this take?", isPresented: Binding(get: { takeToDelete != nil }, set: { if !$0 { takeToDelete = nil } })) {
             Button("Delete Take", role: .destructive) { if let take = takeToDelete { delete(take) }; takeToDelete = nil }
             Button("Cancel", role: .cancel) { takeToDelete = nil }
         } message: { Text("The video and its captions are removed from PromptFlow. Copies you saved to Photos are kept.") }
@@ -80,11 +170,36 @@ struct CaptionWorkspaceView: View {
         #endif
     }
 
+    private var autoCaptionSetup: some View {
+        AutoCaptionSetupView(languageIdentifier: $selectedLocaleIdentifier, settings: segmentationSettings, locales: speech.supportedLocales, needsServer: { speech.needsServer(for: $0) }) { settings in
+            segmentationSettings = settings; preset.lineMode = settings.maxLines == 1 ? .oneLine : .twoLines
+            workTask?.cancel(); workTask = Task { await transcribe(alignToScript: false) }
+        }
+    }
+
     private func loadSession() {
         guard let session else { editing.load(CaptionDocument()); playback.removeMedia(); return }
         editing.load(session.captionTrack?.document ?? CaptionDocument())
         selectedSegmentID = editing.document.orderedSegments.first?.id; selectedIDs = []
-        if let url = session.videoURL { playback.load(ImportedMedia(url: url, duration: session.duration, hasAudio: true)) }
+        if let url = session.videoURL {
+            playback.load(ImportedMedia(url: url, duration: session.duration, hasAudio: true))
+            Task { if let aspect = await Self.aspectRatio(of: url) { videoAspect = aspect } }
+        } else { playback.removeMedia() }
+    }
+
+    /// The shape of the video as it plays, so captions sit on the picture and not on black bars.
+    private static func aspectRatio(of url: URL) async -> CGFloat? {
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let shown = size.applying(transform)
+        return abs(shown.height) > 0 ? abs(shown.width) / abs(shown.height) : nil
+    }
+
+    private var fineTune: some View {
+        NavigationStack {
+            CaptionEditorView(editing: editing, selectedSegmentID: $selectedSegmentID, selectedIDs: $selectedIDs, playhead: Binding(get: { playback.currentTime }, set: { playback.seek(to: $0) }), preset: $preset, timelineZoom: $timelineZoom) { playback.seek(to: $0) }
+                .navigationTitle("Fine-Tune").toolbar { Button("Done") { showingFineTune = false } }
+        }
     }
     private func chooseVideo() {
         importMode = .video
@@ -138,6 +253,7 @@ struct CaptionWorkspaceView: View {
         do {
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech.requestAuthorization() }
             let audioURL = try await MediaImportService().extractAudio(from: videoURL)
+            defer { try? FileManager.default.removeItem(at: audioURL) }
             let transcript = try await speech.transcribeAudio(at: audioURL, locale: Locale(identifier: selectedLocaleIdentifier))
             session.rawTranscript = transcript
             if alignToScript {
@@ -151,7 +267,6 @@ struct CaptionWorkspaceView: View {
         isWorking = false
     }
     private func saveTrack(source: CaptionSource) { guard let session else { return }; let existing = session.captionTrack; session.captionTrack = CaptionTrack(id: existing?.id ?? UUID(), videoID: session.id, source: source, document: editing.document, languageCode: selectedLocaleIdentifier, createdAt: existing?.createdAt ?? .now, modifiedAt: .now); persist() }
-    private func removeVideo() { playback.removeMedia(); session?.videoReference = nil; session?.duration = 0; persist() }
     private func updateScript() { guard let script = linkedScript else { return }; script.body = editing.document.orderedSegments.map(\.text).joined(separator: "\n"); script.modifiedAt = .now; script.project?.modifiedAt = .now; persist(); showingScriptUpdate = false }
     /// Saves, and says so on screen when saving fails instead of hiding it.
     private func persist() { do { try context.save() } catch { errorMessage = "Your changes could not be saved: \(error.localizedDescription)" } }
@@ -167,6 +282,8 @@ struct CaptionWorkspaceView: View {
                 Picker("Take", selection: Binding(get: { session?.id }, set: { environment.router.selectedRecordingSessionID = $0 })) {
                     ForEach(sessions) { take in Text(takeTitle(take)).tag(Optional(take.id)) }
                 }
+                Divider()
+                Button("Import a Video…", systemImage: "square.and.arrow.down", action: chooseVideo)
             } label: {
                 Label(session.map(takeTitle) ?? "Choose a Take", systemImage: "film.stack").lineLimit(1)
             }
@@ -179,8 +296,9 @@ struct CaptionWorkspaceView: View {
     }
 
     private func takeTitle(_ take: RecordingSession) -> String {
-        let name = take.scriptID.flatMap { id in scripts.first { $0.id == id }?.title } ?? "Imported Video"
-        return "\(name) · \(take.createdAt.formatted(date: .abbreviated, time: .shortened))"
+        let script = take.scriptID.flatMap { id in scripts.first { $0.id == id } }
+        let name = script.map { $0.project?.title ?? $0.title } ?? "Imported Video"
+        return "\(name) · \(take.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))"
     }
 
     private func delete(_ take: RecordingSession) {

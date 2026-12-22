@@ -11,6 +11,7 @@ struct RecordingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage("defaultSpeed") private var speed = 42.0
     @AppStorage("recordingFontSize") private var fontSize = 30.0
+    @AppStorage("recordingScriptBackground") private var scriptBackground = 0.5
     @AppStorage("countdownSeconds") private var countdownSeconds = 3
     @State private var model: RecordingViewModel
     /// Separate from the full-screen prompter's engine, so the view underneath cannot also advance it.
@@ -48,7 +49,7 @@ struct RecordingView: View {
     private var recorder: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                ScriptOverlay(script: script, fontSize: fontSize, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
+                ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
                     .frame(maxWidth: 560)
                     .frame(height: geometry.size.height * (verticalSizeClass == .compact ? 0.5 : 0.4))
                     .padding(.horizontal, 12)
@@ -71,6 +72,7 @@ struct RecordingView: View {
             Text(statusText).font(.callout).multilineTextAlignment(.center)
             if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning) }
             HStack { Image(systemName: "hare").accessibilityHidden(true); Slider(value: $speed, in: 10...120).accessibilityLabel("Scroll speed"); Image(systemName: "textformat.size").accessibilityHidden(true); Slider(value: $fontSize, in: 20...60).accessibilityLabel("Text size") }
+            HStack { Image(systemName: "square.on.square.dashed").accessibilityHidden(true); Slider(value: $scriptBackground, in: 0...1).accessibilityLabel("Script background").accessibilityValue("\(Int((scriptBackground * 100).rounded())) percent dark"); Image(systemName: "square.fill").accessibilityHidden(true) }
             HStack {
                 StudioIconButton(systemImage: "xmark", label: "Close recorder") { dismiss() }.disabled(isRecording).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -149,6 +151,8 @@ private struct RecordedTakeView: View {
 private struct ScriptOverlay: View {
     let script: String
     let fontSize: Double
+    /// How dark the panel behind the script is: 0 shows the camera clearly through it, 1 is solid black.
+    let backgroundOpacity: Double
     let engine: TeleprompterEngine
     let onManualScroll: () -> Void
     @State private var dragStart: Double?
@@ -158,6 +162,8 @@ private struct ScriptOverlay: View {
             Color.clear.overlay(alignment: .top) {
                 Text(script.isEmpty ? "This script is empty." : script)
                     .font(.system(size: fontSize, weight: .semibold)).lineSpacing(fontSize * 0.25).multilineTextAlignment(.center).foregroundStyle(.white)
+                    // Keeps the words readable over a bright room when the panel is see-through.
+                    .shadow(color: .black.opacity(0.9 * (1 - backgroundOpacity)), radius: 3)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: Double.self) { $0.size.height } action: { engine.maximumOffset = max(1, $0) }
                     .padding(.horizontal, 16).padding(.top, 14)
@@ -166,7 +172,7 @@ private struct ScriptOverlay: View {
             .onChange(of: timeline.date) { old, new in engine.advance(by: min(0.1, max(0, new.timeIntervalSince(old)))) }
         }
         .mask { LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-        .background(.black.opacity(0.5))
+        .background(.black.opacity(backgroundOpacity))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 4).onChanged { value in
