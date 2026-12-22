@@ -16,6 +16,7 @@ struct RecordingView: View {
     /// Separate from the full-screen prompter's engine, so the view underneath cannot also advance it.
     @State private var engine = TeleprompterEngine()
     @State private var recordsAfterCountdown = false
+    @State private var saveError: String?
     let script: String
 
     init(projectID: UUID, scriptID: UUID, scriptSnapshot: String, tracker: PrompterPlaybackTracker) {
@@ -30,6 +31,7 @@ struct RecordingView: View {
             } else { recorder }
         }
         .onChange(of: model.completedSession?.id, initial: true) { if let session = model.completedSession { store(session) } }
+        .alert("The take could not be saved", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) { Button("OK", role: .cancel) {} } message: { Text("\(saveError ?? "") Use Save to Photos to keep a copy of this video.") }
         .environment(\.colorScheme, .dark)
         #if os(macOS)
         .frame(minWidth: 640, idealWidth: 760, minHeight: 560, idealHeight: 640)
@@ -38,7 +40,8 @@ struct RecordingView: View {
 
     /// Stores the take as soon as it exists, so leaving the review screen can never lose it.
     private func store(_ session: RecordingSession) {
-        context.insert(session); try? context.save()
+        context.insert(session)
+        do { try context.save() } catch { saveError = error.localizedDescription }
         environment.router.selectedRecordingSessionID = session.id
     }
 

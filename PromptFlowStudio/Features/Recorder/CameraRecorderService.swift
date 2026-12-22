@@ -8,7 +8,7 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     private(set) var state: CameraRecorderState = .idle
     let captureSession = AVCaptureSession()
     private let movieOutput = AVCaptureMovieFileOutput()
-    private var completion: ((Result<URL, Error>) -> Void)?
+    private var completion: ((Result<RecordedTake, Error>) -> Void)?
     private var configured = false
     @ObservationIgnored private var cameraDevice: AVCaptureDevice?
     @ObservationIgnored private var cameraInput: AVCaptureDeviceInput?
@@ -48,7 +48,7 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
         return nil
     }
 
-    func startRecording(to url: URL, completion: @escaping (Result<URL, Error>) -> Void) {
+    func startRecording(to url: URL, completion: @escaping (Result<RecordedTake, Error>) -> Void) {
         guard state == .ready else { return }
         applyCaptureRotation(); self.completion = completion; state = .recording; movieOutput.startRecording(to: url, recordingDelegate: self)
     }
@@ -111,13 +111,25 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     func stopSession() { if captureSession.isRunning { captureSession.stopRunning() } }
 
     nonisolated func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
-        let message = error?.localizedDescription
+        let outcome = Self.outcome(of: error)
+        let duration = output.recordedDuration.seconds
+        if outcome.failure != nil { try? FileManager.default.removeItem(at: outputFileURL) }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            state = message == nil ? .ready : .failed(message ?? "Recording failed.")
-            if let message { completion?(.failure(CameraRecorderFailure(message: message))) } else { completion?(.success(outputFileURL)) }
+            // A failed take must not lock the record button: go back to ready while the camera is still running.
+            state = captureSession.isRunning || outcome.failure == nil ? .ready : .failed(outcome.failure ?? "Recording failed.")
+            if let failure = outcome.failure { completion?(.failure(CameraRecorderFailure(message: failure))) }
+            else { completion?(.success(RecordedTake(url: outputFileURL, duration: duration.isFinite ? duration : 0, note: outcome.note))) }
             completion = nil
         }
+    }
+
+    /// iOS can end a take with an error (the app went to the background, storage filled up) and still leave a playable video.
+    /// It says so with AVErrorRecordingSuccessfullyFinishedKey; only a take without that flag is lost.
+    nonisolated static func outcome(of error: Error?) -> (failure: String?, note: String?) {
+        guard let error else { return (nil, nil) }
+        let finished = (error as NSError).userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false
+        return finished ? (nil, "Recording stopped early: \(error.localizedDescription) The video up to that point was kept.") : (error.localizedDescription, nil)
     }
 
     private func permission(for mediaType: AVMediaType) async -> Bool {
@@ -129,6 +141,8 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
         }
     }
 }
+
+struct RecordedTake: Sendable { let url: URL; let duration: TimeInterval; let note: String? }
 
 private struct CameraRecorderFailure: Error, LocalizedError { let message: String; var errorDescription: String? { message } }
 

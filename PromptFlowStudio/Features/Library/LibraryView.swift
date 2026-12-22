@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var grid = true
     @State private var showingImportInfo = false
     @FocusState private var searchFocused: Bool
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var shownProjects: [StudioProject] {
         model.filtered(projects, includeTrash: mode == .trash, favoritesOnly: mode == .favorites)
@@ -29,6 +30,12 @@ struct LibraryView: View {
         }
         .background(StudioTheme.canvas)
         .navigationTitle(mode.rawValue)
+        .toolbar {
+            // iPhone has no sidebar, so Trash is reached from here.
+            if sizeClass == .compact && mode == .library {
+                ToolbarItem { NavigationLink { LibraryView(mode: .trash) } label: { Label("Trash", systemImage: "trash") } }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .newProject)) { _ in createProject() }
         .onChange(of: environment.router.findRequested) { searchFocused = true }
         .alert("Import is not available yet", isPresented: $showingImportInfo) { Button("OK", role: .cancel) {} } message: { Text("Import remains outside the current product scope. Your existing projects are unchanged.") }

@@ -24,18 +24,18 @@ import Observation
             recorder.startRecording(to: url) { [weak self] result in
                 guard let self else { return }
                 switch result {
-                case let .success(url): complete(url: url, speed: finalSpeed, position: finalPosition)
-                case let .failure(error): errorMessage = error.localizedDescription
+                case let .success(take): errorMessage = take.note; complete(take, speed: finalSpeed, position: finalPosition)
+                case let .failure(error): errorMessage = "The take could not be saved: \(error.localizedDescription)"
                 }
             }
         } catch { errorMessage = error.localizedDescription }
     }
     func stop(speed: Double, position: Double) { finalSpeed = speed; finalPosition = position; recorder.stopRecording() }
 
-    private func complete(url: URL, speed: Double, position: Double) {
+    private func complete(_ take: RecordedTake, speed: Double, position: Double) {
         let start = startedAt ?? .now
-        let duration = max(0, Date.now.timeIntervalSince(start))
-        completedSession = RecordingSession(projectID: projectID, scriptID: scriptID, videoReference: url.path, recordingStartedAt: start, duration: duration, scriptSnapshot: scriptSnapshot, playbackEvents: tracker.finish(position: position, speed: speed))
+        let duration = take.duration > 0 ? take.duration : max(0, Date.now.timeIntervalSince(start))
+        completedSession = RecordingSession(projectID: projectID, scriptID: scriptID, videoReference: take.url.path, recordingStartedAt: start, duration: duration, scriptSnapshot: scriptSnapshot, playbackEvents: tracker.finish(position: position, speed: speed))
     }
     private func recordingURL() throws -> URL {
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PromptFlowStudio/Media", isDirectory: true)

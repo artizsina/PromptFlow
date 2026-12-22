@@ -14,6 +14,8 @@ import Observation
         self.document = document; self.minimumDuration = max(0.05, minimumDuration); rememberOriginalText(document)
     }
 
+    /// Replaces every caption as one step that Undo can take back, unlike load, which starts a fresh history.
+    func replaceAll(with document: CaptionDocument) { mutate { $0 = document } }
     func load(_ document: CaptionDocument) { self.document = normalized(document); undoStack = []; redoStack = []; rememberOriginalText(document); updateHistoryState() }
     func updateText(id: UUID, text: String) { mutate { document in guard let index = document.segments.firstIndex(where: { $0.id == id }) else { return }; document.segments[index].updateTranscript(text); document.segments[index].source = .manual } }
     func setStyleOverride(id: UUID, override: CaptionStyleOverride?, animation: CaptionAnimationOverride? = nil) { mutate { document in guard let index = document.segments.firstIndex(where: { $0.id == id }) else { return }; document.segments[index].styleOverride = override; if let animation { document.segments[index].animationOverride = animation } } }

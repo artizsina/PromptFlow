@@ -7,6 +7,8 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
     var errorDescription: String? { switch self { case .permissionDenied: "Speech recognition permission was denied."; case .restricted: "Speech recognition is restricted on this device."; case .recognizerUnavailable: "Speech recognition is currently unavailable. An on-device model or network connection may be required."; case .unsupportedLanguage: "The selected language is not supported."; case .noAudio: "This video does not contain an audio track."; case .cancelled: "Transcription was cancelled."; case let .recognitionFailed(message): "Transcription failed: \(message)" } }
 }
 
+@MainActor private final class FinishFlag { var value = false }
+
 @MainActor @Observable final class SpeechTranscriptionService {
     private(set) var status: TranscriptionStatus = .notRequested
     private(set) var progress = 0.0
@@ -16,7 +18,13 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
 
     func requestAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
         status = .requestingPermission
-        return await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { value in continuation.resume(returning: value) } }
+        return await Self.askForAuthorization()
+    }
+
+    /// Speech calls back on a background queue. Asking from a nonisolated function keeps the callback off the main actor,
+    /// where Swift 6 would stop the app for running main-actor code on the wrong thread.
+    private nonisolated static func askForAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in SFSpeechRecognizer.requestAuthorization { value in continuation.resume(returning: value) } }
     }
 
     func transcribeAudio(at url: URL, locale: Locale) async throws -> CaptionDocument {
@@ -29,14 +37,19 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
         request.shouldReportPartialResults = true
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                var finished = false
-                recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let finished = FinishFlag()
+                // The handler runs on a background queue, so it is @Sendable and hands only plain values to the main actor.
+                recognitionTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
+                    let message = error?.localizedDescription
+                    let isFinal = result?.isFinal ?? false
+                    let document = isFinal ? result.map { Self.document(from: $0.bestTranscription) } : nil
+                    let hasResult = result != nil
                     Task { @MainActor in
-                        guard !finished else { return }
-                        if let error { finished = true; self?.status = .failed; continuation.resume(throwing: SpeechTranscriptionError.recognitionFailed(error.localizedDescription)); return }
-                        guard let result else { return }
-                        self?.progress = result.isFinal ? 1 : min(0.95, (self?.progress ?? 0) + 0.05)
-                        if result.isFinal { finished = true; self?.status = .completed; continuation.resume(returning: Self.document(from: result.bestTranscription)) }
+                        guard !finished.value else { return }
+                        if let message { finished.value = true; self?.status = .failed; continuation.resume(throwing: SpeechTranscriptionError.recognitionFailed(message)); return }
+                        guard hasResult else { return }
+                        self?.progress = isFinal ? 1 : min(0.95, (self?.progress ?? 0) + 0.05)
+                        if let document { finished.value = true; self?.status = .completed; continuation.resume(returning: document) }
                     }
                 }
             }
@@ -45,7 +58,7 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
 
     func cancel() { recognitionTask?.cancel(); recognitionTask = nil; status = .cancelled }
 
-    private static func document(from transcription: SFTranscription) -> CaptionDocument {
+    private nonisolated static func document(from transcription: SFTranscription) -> CaptionDocument {
         let words = transcription.segments.enumerated().map { index, value in TimedCaptionWord(startTime: value.timestamp, endTime: value.timestamp + value.duration, text: value.substring, confidence: Double(value.confidence), order: index) }
         guard let first = words.first, let last = words.last else { return CaptionDocument() }
         return CaptionDocument(segments: [CaptionSegment(startTime: first.startTime, endTime: last.endTime, text: transcription.formattedString, order: 0, timedWords: words)])

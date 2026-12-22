@@ -21,7 +21,7 @@ struct EditorView: View {
 
     @ViewBuilder private func editor(project: StudioProject, script: StudioScript) -> some View {
         VStack(spacing: 0) {
-            HStack { TextField("Project title", text: Bindable(project).title).font(StudioType.sectionTitle).textFieldStyle(.plain).onChange(of: project.title) { scheduleSave(project, script) }; Spacer(); StudioStatusBadge(title: saveState, color: saveState == "Saved" ? StudioTheme.success : .secondary); Text("\(script.wordCount) words · \(Duration.seconds(script.estimatedDuration).formatted(.time(pattern: .minuteSecond)))").font(StudioType.metadata).foregroundStyle(.secondary) }.padding(.horizontal, 22).padding(.vertical, 14)
+            HStack { TextField("Project title", text: Bindable(project).title).font(StudioType.sectionTitle).textFieldStyle(.plain).onChange(of: project.title) { scheduleSave(project, script) }; Spacer(); StudioStatusBadge(title: saveState, color: saveState == "Saved" ? StudioTheme.success : (saveState == Self.notSaved ? StudioTheme.warning : .secondary)); Text("\(script.wordCount) words · \(Duration.seconds(script.estimatedDuration).formatted(.time(pattern: .minuteSecond)))").font(StudioType.metadata).foregroundStyle(.secondary) }.padding(.horizontal, 22).padding(.vertical, 14)
             Divider()
             TextEditor(text: Bindable(script).body).font(.body).scrollContentBackground(.hidden).padding(.horizontal, 24).frame(maxWidth: 820).frame(maxWidth: .infinity).onChange(of: script.body) { scheduleSave(project, script) }
         }
@@ -32,7 +32,10 @@ struct EditorView: View {
 
     private func scheduleSave(_ project: StudioProject, _ script: StudioScript) {
         saveTask?.cancel(); saveState = "Saving…"; project.modifiedAt = .now; script.modifiedAt = .now
-        saveTask = Task { @MainActor in try? await Task.sleep(for: .milliseconds(500)); guard !Task.isCancelled else { return }; try? context.save(); saveState = "Saved" }
+        saveTask = Task { @MainActor in try? await Task.sleep(for: .milliseconds(500)); guard !Task.isCancelled else { return }; save() }
     }
-    private func flushSave() { saveTask?.cancel(); if context.hasChanges { try? context.save() }; saveState = "Saved" }
+    private func flushSave() { saveTask?.cancel(); if context.hasChanges { save() } }
+    private static let notSaved = "Not saved"
+    /// Shows "Not saved" when the save fails, rather than claiming it worked.
+    private func save() { do { try context.save(); saveState = "Saved" } catch { saveState = Self.notSaved } }
 }

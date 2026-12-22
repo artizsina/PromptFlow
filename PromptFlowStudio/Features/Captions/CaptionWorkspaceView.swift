@@ -28,6 +28,8 @@ struct CaptionWorkspaceView: View {
     @State private var selectedLocaleIdentifier = Locale.current.identifier
     @State private var showingScriptUpdate = false
     @State private var workTask: Task<Void, Never>?
+    @State private var pendingReplacement: (() -> Void)?
+    @State private var takeToDelete: RecordingSession?
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
     @State private var showingPhotoPicker = false
@@ -43,13 +45,14 @@ struct CaptionWorkspaceView: View {
 
     private var panels: some View {
         VStack(spacing: 0) {
+            if !sessions.isEmpty { takePicker }
             CaptionMediaHeader(title: linkedScript?.title ?? "Caption Media", playback: playback, importProgress: importProgress, importVideo: chooseVideo, replaceVideo: chooseVideo, removeVideo: removeVideo)
-            CaptionSourcePicker(hasVideo: playback.url != nil, hasScript: !(session?.scriptSnapshot.isEmpty ?? true), isWorking: isWorking, useScript: useScript, autoCaption: autoCaption, autoSync: autoSync, importSRT: { chooseSubtitle(.srt) }, importWebVTT: { chooseSubtitle(.webVTT) })
+            CaptionSourcePicker(hasVideo: playback.url != nil, hasScript: !(session?.scriptSnapshot.isEmpty ?? true), isWorking: isWorking, useScript: { confirmReplacement(useScript) }, autoCaption: { confirmReplacement(autoCaption) }, autoSync: { confirmReplacement(autoSync) }, importSRT: { confirmReplacement { chooseSubtitle(.srt) } }, importWebVTT: { confirmReplacement { chooseSubtitle(.webVTT) } })
             if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } }.padding(.horizontal) }
             if let errorMessage { HStack { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning); Spacer(); Button("Dismiss") { self.errorMessage = nil } }.padding(10).background(StudioTheme.panel) }
             CaptionEditorView(editing: editing, selectedSegmentID: $selectedSegmentID, selectedIDs: $selectedIDs, playhead: Binding(get: { playback.currentTime }, set: { playback.seek(to: $0) }), preset: $preset, timelineZoom: $timelineZoom) { playback.seek(to: $0) }
             let footer = sizeClass == .compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
-            footer { Button("Reset Captions from Script", action: useScript).disabled(session?.scriptSnapshot.isEmpty ?? true); Button("Update Script from Captions") { showingScriptUpdate = true }.disabled(linkedScript == nil || editing.document.segments.isEmpty); if sizeClass != .compact { Spacer() }; Picker("Language", selection: $selectedLocaleIdentifier) { ForEach(speech.supportedLocales, id: \.identifier) { Text($0.localizedString(forIdentifier: $0.identifier) ?? $0.identifier).tag($0.identifier) } }.frame(maxWidth: 260) }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(StudioTheme.panel)
+            footer { Button("Reset Captions from Script") { confirmReplacement(useScript) }.disabled(session?.scriptSnapshot.isEmpty ?? true); Button("Update Script from Captions") { showingScriptUpdate = true }.disabled(linkedScript == nil || editing.document.segments.isEmpty); if sizeClass != .compact { Spacer() }; Picker("Language", selection: $selectedLocaleIdentifier) { ForEach(speech.supportedLocales, id: \.identifier) { Text($0.localizedString(forIdentifier: $0.identifier) ?? $0.identifier).tag($0.identifier) } }.frame(maxWidth: 260) }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(StudioTheme.panel)
         }
     }
 
@@ -63,6 +66,14 @@ struct CaptionWorkspaceView: View {
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: importMode == .video ? [.movie] : [.plainText]) { result in handleImport(result) }
         .sheet(isPresented: $showingScriptUpdate) { ScriptUpdateConfirmationView(script: linkedScript?.body ?? "", captions: editing.document.orderedSegments.map(\.text).joined(separator: "\n")) { updateScript() } }
         .sheet(isPresented: $showingAutoCaptionSetup) { AutoCaptionSetupView(languageIdentifier: $selectedLocaleIdentifier, settings: segmentationSettings, locales: speech.supportedLocales) { settings in segmentationSettings = settings; preset.lineMode = settings.maxLines == 1 ? .oneLine : .twoLines; workTask?.cancel(); workTask = Task { await transcribe(alignToScript: false) } } }
+        .confirmationDialog("Replace the current captions?", isPresented: Binding(get: { pendingReplacement != nil }, set: { if !$0 { pendingReplacement = nil } }), titleVisibility: .visible) {
+            Button("Replace Captions", role: .destructive) { let action = pendingReplacement; pendingReplacement = nil; action?() }
+            Button("Cancel", role: .cancel) { pendingReplacement = nil }
+        } message: { Text("Your edited captions will be replaced. You can still use Undo afterwards.") }
+        .confirmationDialog("Delete this take?", isPresented: Binding(get: { takeToDelete != nil }, set: { if !$0 { takeToDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete Take", role: .destructive) { if let take = takeToDelete { delete(take) }; takeToDelete = nil }
+            Button("Cancel", role: .cancel) { takeToDelete = nil }
+        } message: { Text("The video and its captions are removed from PromptFlow. Copies you saved to Photos are kept.") }
         #if os(iOS)
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos)
         .onChange(of: photoItem) { _, item in guard let item else { return }; workTask?.cancel(); workTask = Task { await importPhoto(item) } }
@@ -91,10 +102,11 @@ struct CaptionWorkspaceView: View {
         isWorking = true; importProgress = 0
         do {
             let media = try await MediaImportService().importVideo(from: url) { value in await MainActor.run { importProgress = value } }
-            let target = session ?? RecordingSession(videoReference: media.url.path, duration: media.duration)
-            target.videoReference = media.url.path; target.duration = media.duration
-            if session == nil { context.insert(target); environment.router.selectedRecordingSessionID = target.id }
-            try context.save(); playback.load(media); editing.load(target.captionTrack?.document ?? CaptionDocument())
+            // An imported video becomes a take of its own, so it never replaces the video of a take you already have.
+            let target = RecordingSession(videoReference: media.url.path, duration: media.duration)
+            context.insert(target)
+            try context.save(); environment.router.selectedRecordingSessionID = target.id
+            playback.load(media); editing.load(CaptionDocument())
         } catch { errorMessage = error.localizedDescription }
         importProgress = nil; isWorking = false
     }
@@ -102,27 +114,27 @@ struct CaptionWorkspaceView: View {
     private func importPhoto(_ item: PhotosPickerItem) async {
         isWorking = true; importProgress = 0.05
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { throw MediaImportError.unreadable }
+            // Copied file to file, so a long 4K clip never has to fit in memory.
+            guard let picked = try await item.loadTransferable(type: PickedMovie.self) else { throw MediaImportError.unreadable }
             importProgress = 0.2
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
-            try data.write(to: temporary, options: .atomic)
-            await importVideo(temporary)
+            await importVideo(picked.url)
+            try? FileManager.default.removeItem(at: picked.url)
         } catch { errorMessage = error.localizedDescription; importProgress = nil; isWorking = false }
         photoItem = nil
     }
     #endif
     private func importSubtitle(_ url: URL, mode: ImportMode) {
         let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do { let text = try String(contentsOf: url, encoding: .utf8); let imported = mode == .srt ? CaptionSubtitleParser().parseSRT(text) : CaptionSubtitleParser().parseWebVTT(text); editing.load(CaptionDocument(segments: imported.orderedSegments.map { segment in var value = segment; value.source = .importedSubtitle; return value })); saveTrack(source: mode == .srt ? .importedSRT : .importedWebVTT) } catch { errorMessage = error.localizedDescription }
+        do { let text = try String(contentsOf: url, encoding: .utf8); let imported = mode == .srt ? CaptionSubtitleParser().parseSRT(text) : CaptionSubtitleParser().parseWebVTT(text); editing.replaceAll(with: CaptionDocument(segments: imported.orderedSegments.map { segment in var value = segment; value.source = .importedSubtitle; return value })); saveTrack(source: mode == .srt ? .importedSRT : .importedWebVTT) } catch { errorMessage = error.localizedDescription }
     }
-    private func useScript() { guard let session, !session.scriptSnapshot.isEmpty else { return }; let timed = ScriptCaptionTimingService().makeCaptions(script: session.scriptSnapshot, duration: session.duration, events: session.playbackEvents); editing.load(CaptionSegmentationService().segment(document: timed, settings: segmentationSettings, source: .prompterScript)); saveTrack(source: .prompterScript) }
+    private func useScript() { guard let session, !session.scriptSnapshot.isEmpty else { return }; let timed = ScriptCaptionTimingService().makeCaptions(script: session.scriptSnapshot, duration: session.duration, events: session.playbackEvents); editing.replaceAll(with: CaptionSegmentationService().segment(document: timed, settings: segmentationSettings, source: .prompterScript)); saveTrack(source: .prompterScript) }
     private func autoCaption() { showingAutoCaptionSetup = true }
     private func autoSync() { workTask?.cancel(); workTask = Task { await transcribe(alignToScript: true) } }
     private func transcribe(alignToScript: Bool) async {
         guard let session, let videoURL = session.videoURL else { return }; isWorking = true; errorMessage = nil
         session.transcriptionStatus = .transcribing
         if alignToScript { session.alignmentStatus = .aligning }
-        try? context.save()
+        persist()
         do {
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech.requestAuthorization() }
             let audioURL = try await MediaImportService().extractAudio(from: videoURL)
@@ -132,16 +144,67 @@ struct CaptionWorkspaceView: View {
                 let scriptDocument = ScriptCaptionTimingService().makeCaptions(script: session.scriptSnapshot, duration: session.duration, events: session.playbackEvents)
                 let recognized = transcript.orderedSegments.flatMap(\.timedWords)
                 let alignment = ScriptAlignmentService().align(scriptDocument: scriptDocument, recognizedWords: recognized)
-                editing.load(CaptionSegmentationService().segment(document: alignment.document, settings: segmentationSettings, source: .prompterScript)); session.alignmentStatus = alignment.unalignedWordCount == 0 ? .aligned : .needsReview; saveTrack(source: .alignedPrompterScript)
-            } else { editing.load(CaptionSegmentationService().segment(document: transcript, settings: segmentationSettings, source: .autoCaption)); saveTrack(source: .speechRecognition) }
-            session.transcriptionStatus = .completed; try? context.save()
-        } catch { session.transcriptionStatus = speech.status; if alignToScript { session.alignmentStatus = speech.status == .cancelled ? .notRequested : .failed }; errorMessage = error.localizedDescription; try? context.save() }
+                editing.replaceAll(with: CaptionSegmentationService().segment(document: alignment.document, settings: segmentationSettings, source: .prompterScript)); session.alignmentStatus = alignment.unalignedWordCount == 0 ? .aligned : .needsReview; saveTrack(source: .alignedPrompterScript)
+            } else { editing.replaceAll(with: CaptionSegmentationService().segment(document: transcript, settings: segmentationSettings, source: .autoCaption)); saveTrack(source: .speechRecognition) }
+            session.transcriptionStatus = .completed; persist()
+        } catch { session.transcriptionStatus = speech.status; if alignToScript { session.alignmentStatus = speech.status == .cancelled ? .notRequested : .failed }; errorMessage = error.localizedDescription; persist() }
         isWorking = false
     }
-    private func saveTrack(source: CaptionSource) { guard let session else { return }; let existing = session.captionTrack; session.captionTrack = CaptionTrack(id: existing?.id ?? UUID(), videoID: session.id, source: source, document: editing.document, languageCode: selectedLocaleIdentifier, createdAt: existing?.createdAt ?? .now, modifiedAt: .now); try? context.save() }
-    private func removeVideo() { playback.removeMedia(); session?.videoReference = nil; session?.duration = 0; try? context.save() }
-    private func updateScript() { guard let script = linkedScript else { return }; script.body = editing.document.orderedSegments.map(\.text).joined(separator: "\n"); script.modifiedAt = .now; script.project?.modifiedAt = .now; try? context.save(); showingScriptUpdate = false }
+    private func saveTrack(source: CaptionSource) { guard let session else { return }; let existing = session.captionTrack; session.captionTrack = CaptionTrack(id: existing?.id ?? UUID(), videoID: session.id, source: source, document: editing.document, languageCode: selectedLocaleIdentifier, createdAt: existing?.createdAt ?? .now, modifiedAt: .now); persist() }
+    private func removeVideo() { playback.removeMedia(); session?.videoReference = nil; session?.duration = 0; persist() }
+    private func updateScript() { guard let script = linkedScript else { return }; script.body = editing.document.orderedSegments.map(\.text).joined(separator: "\n"); script.modifiedAt = .now; script.project?.modifiedAt = .now; persist(); showingScriptUpdate = false }
+    /// Saves, and says so on screen when saving fails instead of hiding it.
+    private func persist() { do { try context.save() } catch { errorMessage = "Your changes could not be saved: \(error.localizedDescription)" } }
+
+    /// Asks first when a tap would replace captions that are already there.
+    private func confirmReplacement(_ action: @escaping () -> Void) {
+        if editing.document.segments.isEmpty { action() } else { pendingReplacement = action }
+    }
+
+    private var takePicker: some View {
+        HStack {
+            Menu {
+                Picker("Take", selection: Binding(get: { session?.id }, set: { environment.router.selectedRecordingSessionID = $0 })) {
+                    ForEach(sessions) { take in Text(takeTitle(take)).tag(Optional(take.id)) }
+                }
+            } label: {
+                Label(session.map(takeTitle) ?? "Choose a Take", systemImage: "film.stack").lineLimit(1)
+            }
+            .disabled(isWorking)
+            Text("\(sessions.count) \(sessions.count == 1 ? "take" : "takes")").font(StudioType.metadata).foregroundStyle(.secondary)
+            Spacer()
+            if let session { Button(role: .destructive) { takeToDelete = session } label: { Label("Delete Take", systemImage: "trash") }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).disabled(isWorking).accessibilityLabel("Delete this take") }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6).background(StudioTheme.panel)
+    }
+
+    private func takeTitle(_ take: RecordingSession) -> String {
+        let name = take.scriptID.flatMap { id in scripts.first { $0.id == id }?.title } ?? "Imported Video"
+        return "\(name) · \(take.createdAt.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    private func delete(_ take: RecordingSession) {
+        if take.id == session?.id { playback.removeMedia() }
+        if let url = take.videoURL { try? FileManager.default.removeItem(at: url) }
+        if environment.router.selectedRecordingSessionID == take.id { environment.router.selectedRecordingSessionID = nil }
+        context.delete(take); persist()
+    }
 }
+
+#if os(iOS)
+/// A picked video, received as a file rather than as data in memory.
+private struct PickedMovie: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in SentTransferredFile(movie.url) } importing: { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedMovie(url: copy)
+        }
+    }
+}
+#endif
 
 private struct ScriptUpdateConfirmationView: View {
     @Environment(\.dismiss) private var dismiss
