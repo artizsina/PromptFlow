@@ -77,9 +77,14 @@ struct RecordingView: View {
                     Image(systemName: isRecording || recordsAfterCountdown ? "stop.fill" : "circle.fill").font(.system(size: 28)).foregroundStyle(.red).frame(width: 68, height: 68).background(.white, in: Circle())
                 }.buttonStyle(.plain).disabled(!canToggleRecording).opacity(canToggleRecording ? 1 : 0.4).accessibilityLabel(isRecording ? "Stop recording" : (recordsAfterCountdown ? "Cancel countdown" : "Start recording"))
                 Spacer()
-                StudioIconButton(systemImage: engine.state == .playing ? "pause.fill" : "play.fill", label: engine.state == .playing ? "Pause script" : "Scroll script") { engine.toggle() }
+                if model.recorder.canSwitchCamera {
+                    StudioIconButton(systemImage: "arrow.triangle.2.circlepath.camera", label: model.recorder.cameraPosition == .front ? "Switch to back camera" : "Switch to front camera") { model.recorder.switchCamera() }
+                        .disabled(model.recorder.state != .ready || recordsAfterCountdown)
+                } else {
+                    Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                }
                 Spacer()
-                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                StudioIconButton(systemImage: engine.state == .playing ? "pause.fill" : "play.fill", label: engine.state == .playing ? "Pause script" : "Scroll script") { engine.toggle() }
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 12).frame(maxWidth: 560)

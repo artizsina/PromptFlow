@@ -11,6 +11,9 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     private var completion: ((Result<URL, Error>) -> Void)?
     private var configured = false
     @ObservationIgnored private var cameraDevice: AVCaptureDevice?
+    @ObservationIgnored private var cameraInput: AVCaptureDeviceInput?
+    /// The side of the phone the camera faces. Starts on the front camera, which faces the presenter.
+    private(set) var cameraPosition: AVCaptureDevice.Position = .front
     @ObservationIgnored private weak var previewLayer: AVCaptureVideoPreviewLayer?
     #if os(iOS)
     @ObservationIgnored private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
@@ -37,11 +40,11 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     /// Adds the presenter camera, the microphone and the movie output. Returns a message when the device cannot record.
     private func configureInputsAndOutput() throws -> String? {
         captureSession.sessionPreset = .high
-        guard let cameraDevice = Self.presenterCamera(), let audioDevice = AVCaptureDevice.default(for: .audio) else { return "A camera or microphone is not available." }
+        guard let cameraDevice = Self.camera(facing: cameraPosition), let audioDevice = AVCaptureDevice.default(for: .audio) else { return "A camera or microphone is not available." }
         let cameraInput = try AVCaptureDeviceInput(device: cameraDevice), audioInput = try AVCaptureDeviceInput(device: audioDevice)
         guard captureSession.canAddInput(cameraInput), captureSession.canAddInput(audioInput), captureSession.canAddOutput(movieOutput) else { return "The recording session could not be configured." }
         captureSession.addInput(cameraInput); captureSession.addInput(audioInput); captureSession.addOutput(movieOutput)
-        self.cameraDevice = cameraDevice
+        self.cameraDevice = cameraDevice; self.cameraInput = cameraInput
         return nil
     }
 
@@ -52,9 +55,33 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     func stopRecording() { guard movieOutput.isRecording else { return }; state = .finishing; movieOutput.stopRecording() }
     func attachPreview(_ layer: AVCaptureVideoPreviewLayer) { previewLayer = layer; layer.session = captureSession; followDeviceRotation() }
 
-    /// The front camera faces the presenter while they read. Macs may report no position, so fall back to the default camera.
-    private static func presenterCamera() -> AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) ?? AVCaptureDevice.default(for: .video)
+    /// Macs may report no position, so fall back to the default camera.
+    private static func camera(facing position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) ?? AVCaptureDevice.default(for: .video)
+    }
+
+    /// True when the device has both a front and a back camera to switch between.
+    var canSwitchCamera: Bool {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) != nil
+            && AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil
+    }
+
+    /// Swaps between the front and back cameras. Not allowed while a take is being recorded.
+    func switchCamera() {
+        guard state == .ready, let oldInput = cameraInput else { return }
+        let position: AVCaptureDevice.Position = cameraPosition == .front ? .back : .front
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
+              let newInput = try? AVCaptureDeviceInput(device: device) else { return }
+        captureSession.beginConfiguration()
+        captureSession.removeInput(oldInput)
+        if captureSession.canAddInput(newInput) {
+            captureSession.addInput(newInput)
+            cameraInput = newInput; cameraDevice = device; cameraPosition = position
+        } else {
+            captureSession.addInput(oldInput)
+        }
+        captureSession.commitConfiguration()
+        followDeviceRotation()
     }
 
     private func followDeviceRotation() {
