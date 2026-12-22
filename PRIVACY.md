@@ -1,0 +1,56 @@
+# PromptFlow Privacy Policy
+
+Effective December 22, 2026
+
+PromptFlow is a teleprompter and caption app. This policy explains what the app does with your information. In short, everything you create stays on your device, and we do not collect any of it.
+
+## What we collect
+
+Nothing. PromptFlow has no accounts, no analytics, no advertising and no tracking. The app has no server of its own, so the developer never receives your scripts, recordings or captions.
+
+## What stays on your device
+
+- **Scripts, projects and folders** you write in the app.
+- **Recordings (takes)** you make with the camera, and videos you import.
+- **Captions** you create, import or edit.
+- **Settings** such as prompter speed and text size.
+
+These are stored in the app's own storage on your device. They are included in your device's iCloud or computer backups, as with most apps, and that is controlled by your device settings, not by PromptFlow.
+
+## Camera, microphone and photos
+
+- **Camera and microphone** are used only while the recorder is open, to record your take. You choose whether to allow access, and you can change that in Settings at any time.
+- **Saving to Photos** asks for add-only access, which lets PromptFlow add a video to your library without seeing your other photos.
+- **Importing a video** uses the system picker, so PromptFlow only receives the video you choose.
+
+## Auto Caption and speech recognition
+
+Auto Caption and Auto-Sync use Apple's speech recognition to turn a take's audio into captions.
+
+- For languages your device can recognize offline, the audio is processed **on your device** and is not sent anywhere.
+- For languages that need Apple's speech service, the audio is **sent to Apple** to be recognized. PromptFlow tells you which applies before you start. Apple handles that audio under its own privacy policy: https://www.apple.com/legal/privacy/
+
+PromptFlow only sends audio when you start Auto Caption or Auto-Sync yourself.
+
+## Sharing
+
+A video or caption file leaves the app only when you save it to Photos or share it with the share button. Where it goes after that is up to you.
+
+## Deleting your information
+
+- **Delete Take** in Captions deletes a recording's video and captions.
+- **Remove Video** deletes a take's video file.
+- **Delete Permanently** and **Empty Trash** in Trash delete projects for good.
+- Deleting the app deletes everything it stored on your device.
+
+## Children
+
+PromptFlow is not directed at children and collects no information from anyone.
+
+## Changes
+
+If this policy changes, the new version will be posted here with a new effective date.
+
+## Contact
+
+Questions about this policy can be sent through the project's GitHub page: https://github.com/artizsina/PromptFlow/issues

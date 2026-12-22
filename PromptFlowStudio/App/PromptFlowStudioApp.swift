@@ -6,6 +6,9 @@ import SwiftUI
     private let container: ModelContainer
 
     init() {
+        #if DEBUG
+        if ScreenshotSamples.isRequested { do { container = try ScreenshotSamples.container(); return } catch { NSLog("Screenshot samples failed: %@", "\(error)") } }
+        #endif
         do { container = try StudioPersistence.production() }
         catch { preconditionFailure("Unable to open the document library: \(error.localizedDescription)") }
     }
@@ -42,7 +45,6 @@ struct StudioCommands: Commands {
             Button("Prompter") { environment.router.destination = .prompter }.keyboardShortcut("3")
             Button("Captions") { environment.router.destination = .captions }.keyboardShortcut("4")
             Button("Settings") { environment.router.destination = .settings }.keyboardShortcut(",")
-            Button("Toggle Inspector") { environment.router.isInspectorPresented.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
         }
         CommandMenu("Prompter") {
             Button("Play or Pause") { environment.teleprompter.toggle() }.keyboardShortcut(.space, modifiers: [])

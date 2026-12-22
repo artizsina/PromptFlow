@@ -26,7 +26,7 @@ struct EditorView: View {
             TextEditor(text: Bindable(script).body).font(.body).scrollContentBackground(.hidden).padding(.horizontal, 24).frame(maxWidth: 820).frame(maxWidth: .infinity).onChange(of: script.body) { scheduleSave(project, script) }
         }
         .toolbar {
-            ToolbarItemGroup { Button { environment.router.isInspectorPresented.toggle() } label: { Label("Sections (\(script.sections.count))", systemImage: "list.bullet.indent") }; Button { environment.router.destination = .prompter } label: { Label("Start Prompter", systemImage: "play.fill") } }
+            ToolbarItemGroup { Button { environment.router.destination = .prompter } label: { Label("Start Prompter", systemImage: "play.fill") } }
         }
     }
 

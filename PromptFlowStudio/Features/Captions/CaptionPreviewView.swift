@@ -19,7 +19,7 @@ struct CaptionPreviewView: View {
 
     @ViewBuilder private func caption(_ state: RenderableCaptionState) -> some View {
         if state.lines.isEmpty { Text("Caption preview").font(.title2.weight(.semibold)).foregroundStyle(.white.opacity(0.45)) }
-        else { VStack(spacing: state.preset.lineSpacing) { ForEach(state.lines) { line in lineText(line, preset: state.preset).frame(maxWidth: .infinity, alignment: lineAlignment) } }.multilineTextAlignment(textAlignment).padding(.horizontal, 14).padding(.vertical, 10).background(color(state.preset.backgroundColor).opacity(state.preset.backgroundOpacity), in: RoundedRectangle(cornerRadius: state.preset.cornerRadius)) .shadow(color: .black.opacity(0.65), radius: state.preset.shadowRadius) }
+        else { VStack(spacing: state.preset.lineSpacing) { ForEach(state.lines) { line in outlined(lineText(line, preset: state.preset), width: state.preset.outlineWidth).frame(maxWidth: .infinity, alignment: lineAlignment) } }.multilineTextAlignment(textAlignment).padding(.horizontal, 14).padding(.vertical, 10).background(color(state.preset.backgroundColor).opacity(state.preset.backgroundOpacity), in: RoundedRectangle(cornerRadius: state.preset.cornerRadius)) .shadow(color: .black.opacity(0.65), radius: state.preset.shadowRadius) }
     }
 
     private func lineText(_ line: RenderableCaptionLine, preset: CaptionPreset) -> Text {
@@ -27,7 +27,11 @@ struct CaptionPreviewView: View {
             .font(.system(size: min(64, preset.fontSize), weight: fontWeight(for: preset), design: fontDesign(for: preset))).tracking(preset.letterSpacing)
     }
     private func fontWeight(for preset: CaptionPreset) -> Font.Weight { switch preset.fontWeight { case .regular: .regular; case .medium: .medium; case .semibold: .semibold; case .bold: .bold; case .heavy: .heavy } }
-    private func fontDesign(for preset: CaptionPreset) -> Font.Design { preset.fontFamily == "System Serif" ? .serif : (preset.fontFamily == "System Rounded" ? .rounded : .default) }
+    private func fontDesign(for preset: CaptionPreset) -> Font.Design { switch preset.fontFamily { case "System Serif": .serif; case "System Rounded": .rounded; case "System Monospaced": .monospaced; default: .default } }
+    /// Draws the outline as hard shadows on four sides, which reads as a stroke around each letter.
+    private func outlined(_ text: some View, width: Double) -> some View {
+        text.shadow(color: .black, radius: 0, x: width, y: 0).shadow(color: .black, radius: 0, x: -width, y: 0).shadow(color: .black, radius: 0, x: 0, y: width).shadow(color: .black, radius: 0, x: 0, y: -width)
+    }
     private var previewAlignment: Alignment { switch preset.screenPosition { case .top: .top; case .center: .center; case .lowerThird, .bottom: .bottom } }
     private var lineAlignment: Alignment { switch preset.textAlignment { case .leading: .leading; case .center: .center; case .trailing: .trailing } }
     private var textAlignment: TextAlignment { switch preset.textAlignment { case .leading: .leading; case .center: .center; case .trailing: .trailing } }

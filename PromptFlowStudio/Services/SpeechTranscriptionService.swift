@@ -35,6 +35,8 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
         status = .transcribing; progress = 0
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = true
+        // Keep audio on the device whenever the language allows it. The setup screen says when it does not.
+        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let finished = FinishFlag()
@@ -54,6 +56,12 @@ enum SpeechTranscriptionError: Error, Equatable, LocalizedError {
                 }
             }
         } onCancel: { Task { @MainActor [weak self] in self?.cancel() } }
+    }
+
+    /// True when this language can only be recognized by sending audio to Apple.
+    func needsServer(for identifier: String) -> Bool {
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: identifier)) else { return false }
+        return !recognizer.supportsOnDeviceRecognition
     }
 
     func cancel() { recognitionTask?.cancel(); recognitionTask = nil; status = .cancelled }

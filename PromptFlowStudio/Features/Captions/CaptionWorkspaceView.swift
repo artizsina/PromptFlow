@@ -46,7 +46,7 @@ struct CaptionWorkspaceView: View {
     private var panels: some View {
         VStack(spacing: 0) {
             if !sessions.isEmpty { takePicker }
-            CaptionMediaHeader(title: linkedScript?.title ?? "Caption Media", playback: playback, importProgress: importProgress, importVideo: chooseVideo, replaceVideo: chooseVideo, removeVideo: removeVideo)
+            CaptionMediaHeader(title: linkedScript.map { $0.project?.title ?? $0.title } ?? "Caption Media", playback: playback, importProgress: importProgress, importVideo: chooseVideo, replaceVideo: chooseVideo, removeVideo: removeVideo)
             CaptionSourcePicker(hasVideo: playback.url != nil, hasScript: !(session?.scriptSnapshot.isEmpty ?? true), isWorking: isWorking, useScript: { confirmReplacement(useScript) }, autoCaption: { confirmReplacement(autoCaption) }, autoSync: { confirmReplacement(autoSync) }, importSRT: { confirmReplacement { chooseSubtitle(.srt) } }, importWebVTT: { confirmReplacement { chooseSubtitle(.webVTT) } })
             if isWorking { HStack { ProgressView(value: speech.status == .transcribing ? speech.progress : nil); Button("Cancel") { workTask?.cancel(); speech.cancel(); isWorking = false; importProgress = nil } }.padding(.horizontal) }
             if let errorMessage { HStack { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning); Spacer(); Button("Dismiss") { self.errorMessage = nil } }.padding(10).background(StudioTheme.panel) }
@@ -65,7 +65,7 @@ struct CaptionWorkspaceView: View {
         .onChange(of: editing.document) { _, _ in if let source = session?.captionSource, source != .none { saveTrack(source: source) } }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: importMode == .video ? [.movie] : [.plainText]) { result in handleImport(result) }
         .sheet(isPresented: $showingScriptUpdate) { ScriptUpdateConfirmationView(script: linkedScript?.body ?? "", captions: editing.document.orderedSegments.map(\.text).joined(separator: "\n")) { updateScript() } }
-        .sheet(isPresented: $showingAutoCaptionSetup) { AutoCaptionSetupView(languageIdentifier: $selectedLocaleIdentifier, settings: segmentationSettings, locales: speech.supportedLocales) { settings in segmentationSettings = settings; preset.lineMode = settings.maxLines == 1 ? .oneLine : .twoLines; workTask?.cancel(); workTask = Task { await transcribe(alignToScript: false) } } }
+        .sheet(isPresented: $showingAutoCaptionSetup) { autoCaptionSetup }
         .confirmationDialog("Replace the current captions?", isPresented: Binding(get: { pendingReplacement != nil }, set: { if !$0 { pendingReplacement = nil } }), titleVisibility: .visible) {
             Button("Replace Captions", role: .destructive) { let action = pendingReplacement; pendingReplacement = nil; action?() }
             Button("Cancel", role: .cancel) { pendingReplacement = nil }
@@ -78,6 +78,13 @@ struct CaptionWorkspaceView: View {
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos)
         .onChange(of: photoItem) { _, item in guard let item else { return }; workTask?.cancel(); workTask = Task { await importPhoto(item) } }
         #endif
+    }
+
+    private var autoCaptionSetup: some View {
+        AutoCaptionSetupView(languageIdentifier: $selectedLocaleIdentifier, settings: segmentationSettings, locales: speech.supportedLocales, needsServer: { speech.needsServer(for: $0) }) { settings in
+            segmentationSettings = settings; preset.lineMode = settings.maxLines == 1 ? .oneLine : .twoLines
+            workTask?.cancel(); workTask = Task { await transcribe(alignToScript: false) }
+        }
     }
 
     private func loadSession() {
@@ -138,6 +145,7 @@ struct CaptionWorkspaceView: View {
         do {
             if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech.requestAuthorization() }
             let audioURL = try await MediaImportService().extractAudio(from: videoURL)
+            defer { try? FileManager.default.removeItem(at: audioURL) }
             let transcript = try await speech.transcribeAudio(at: audioURL, locale: Locale(identifier: selectedLocaleIdentifier))
             session.rawTranscript = transcript
             if alignToScript {
@@ -151,7 +159,7 @@ struct CaptionWorkspaceView: View {
         isWorking = false
     }
     private func saveTrack(source: CaptionSource) { guard let session else { return }; let existing = session.captionTrack; session.captionTrack = CaptionTrack(id: existing?.id ?? UUID(), videoID: session.id, source: source, document: editing.document, languageCode: selectedLocaleIdentifier, createdAt: existing?.createdAt ?? .now, modifiedAt: .now); persist() }
-    private func removeVideo() { playback.removeMedia(); session?.videoReference = nil; session?.duration = 0; persist() }
+    private func removeVideo() { playback.removeMedia(); if let url = session?.videoURL { try? FileManager.default.removeItem(at: url) }; session?.videoReference = nil; session?.duration = 0; persist() }
     private func updateScript() { guard let script = linkedScript else { return }; script.body = editing.document.orderedSegments.map(\.text).joined(separator: "\n"); script.modifiedAt = .now; script.project?.modifiedAt = .now; persist(); showingScriptUpdate = false }
     /// Saves, and says so on screen when saving fails instead of hiding it.
     private func persist() { do { try context.save() } catch { errorMessage = "Your changes could not be saved: \(error.localizedDescription)" } }
@@ -179,8 +187,9 @@ struct CaptionWorkspaceView: View {
     }
 
     private func takeTitle(_ take: RecordingSession) -> String {
-        let name = take.scriptID.flatMap { id in scripts.first { $0.id == id }?.title } ?? "Imported Video"
-        return "\(name) · \(take.createdAt.formatted(date: .abbreviated, time: .shortened))"
+        let script = take.scriptID.flatMap { id in scripts.first { $0.id == id } }
+        let name = script.map { $0.project?.title ?? $0.title } ?? "Imported Video"
+        return "\(name) · \(take.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))"
     }
 
     private func delete(_ take: RecordingSession) {

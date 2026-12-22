@@ -18,6 +18,7 @@ struct StageView: View {
 }
 
 struct SettingsView: View {
+    static let privacyPolicy = URL(string: "https://github.com/artizsina/PromptFlow/blob/main/PRIVACY.md")!
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("defaultSpeed") private var speed = 42.0
     @AppStorage("defaultFontSize") private var fontSize = 48.0
@@ -26,7 +27,7 @@ struct SettingsView: View {
     @AppStorage("showGuideLine") private var showGuideLine = true
     @AppStorage("mirrorMode") private var mirrorMode = false
     @AppStorage("didCompleteOnboarding") private var didCompleteOnboarding = false
-    var body: some View { Form { Section("Appearance") { Picker("Theme", selection: $appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") } }; Section("Prompter Defaults") { LabeledContent("Speed") { Slider(value: $speed, in: 10...120).frame(minWidth: 180) }; LabeledContent("Font Size") { Slider(value: $fontSize, in: 28...96).frame(minWidth: 180) }; LabeledContent("Margins") { Slider(value: $horizontalMargins, in: 0...200).frame(minWidth: 180) }; Stepper("Countdown: \(countdownSeconds)s", value: $countdownSeconds, in: 0...10); Toggle("Guide Line", isOn: $showGuideLine); Toggle("Mirror Mode", isOn: $mirrorMode) }; Section("Capabilities") { CapabilityRow(name: "Speech recognition", available: true); CapabilityRow(name: "Media import and subtitle export", available: true); CapabilityRow(name: "Remote control", available: false) }; Section("Help") { Button("Show Welcome Again") { didCompleteOnboarding = false } } }.formStyle(.grouped).navigationTitle("Settings").preferredColorScheme(appearance == "dark" ? .dark : (appearance == "light" ? .light : nil)) }
+    var body: some View { Form { Section("Appearance") { Picker("Theme", selection: $appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") } }; Section("Prompter Defaults") { LabeledContent("Speed") { Slider(value: $speed, in: 10...120).frame(minWidth: 180) }; LabeledContent("Font Size") { Slider(value: $fontSize, in: 28...96).frame(minWidth: 180) }; LabeledContent("Margins") { Slider(value: $horizontalMargins, in: 0...200).frame(minWidth: 180) }; Stepper("Countdown: \(countdownSeconds)s", value: $countdownSeconds, in: 0...10); Toggle("Guide Line", isOn: $showGuideLine); Toggle("Mirror Mode", isOn: $mirrorMode) }; Section("Capabilities") { CapabilityRow(name: "Speech recognition", available: true); CapabilityRow(name: "Media import and subtitle export", available: true) }; Section("Help") { Button("Show Welcome Again") { didCompleteOnboarding = false }; Link("Privacy Policy", destination: Self.privacyPolicy) } }.formStyle(.grouped).navigationTitle("Settings").preferredColorScheme(appearance == "dark" ? .dark : (appearance == "light" ? .light : nil)) }
 }
 
 private struct CapabilityRow: View { let name: String; let available: Bool; var body: some View { HStack { Text(name); Spacer(); StudioStatusBadge(title: available ? "Available" : "Coming Later", color: available ? StudioTheme.success : .secondary) } } }

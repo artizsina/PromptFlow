@@ -50,7 +50,6 @@ private struct RegularWorkspace: View {
         #if os(macOS)
         .inspector(isPresented: $router.isInspectorPresented) { InspectorView().inspectorColumnWidth(min: 240, ideal: 286, max: 380) }
         #endif
-        .toolbar { Button { withAnimation(reduceMotion ? nil : .smooth) { router.isInspectorPresented.toggle() } } label: { Label("Inspector", systemImage: "sidebar.right") }.help("Show or hide the inspector") }
     }
 }
 
@@ -58,9 +57,9 @@ private struct StudioSidebar: View {
     @Binding var destination: StudioDestination
     var body: some View {
         List {
-            Section("Workspace") { rows([.library, .recent, .favorites, .projects]) }
+            Section("Workspace") { rows([.library, .favorites]) }
             Section("Create") { rows([.editor, .prompter, .captions, .stage]) }
-            Section("Manage") { rows([.presets, .trash, .settings]) }
+            Section("Manage") { rows([.trash, .settings]) }
         }
         .listStyle(.sidebar)
         .navigationTitle("PromptFlow")

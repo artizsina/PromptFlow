@@ -9,9 +9,10 @@ struct LibraryView: View {
     @Query(sort: \StudioFolder.name) private var folders: [StudioFolder]
     @State private var model = LibraryModel()
     @State private var grid = true
-    @State private var showingImportInfo = false
     @FocusState private var searchFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var projectToDelete: StudioProject?
+    @State private var confirmingEmptyTrash = false
 
     var shownProjects: [StudioProject] {
         model.filtered(projects, includeTrash: mode == .trash, favoritesOnly: mode == .favorites)
@@ -20,7 +21,7 @@ struct LibraryView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, folderID: $model.folderID, folders: folders, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject, importProject: { showingImportInfo = true })
+            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, folderID: $model.folderID, folders: folders, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject)
             Divider()
             Group {
                 if shownProjects.isEmpty { emptyState }
@@ -35,10 +36,18 @@ struct LibraryView: View {
             if sizeClass == .compact && mode == .library {
                 ToolbarItem { NavigationLink { LibraryView(mode: .trash) } label: { Label("Trash", systemImage: "trash") } }
             }
+            if mode == .trash && !shownProjects.isEmpty {
+                ToolbarItem { Button("Empty Trash", role: .destructive) { confirmingEmptyTrash = true } }
+            }
         }
+        .confirmationDialog("Delete this project permanently?", isPresented: Binding(get: { projectToDelete != nil }, set: { if !$0 { projectToDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete Permanently", role: .destructive) { if let project = projectToDelete { deletePermanently([project]) }; projectToDelete = nil }
+        } message: { Text("This can't be undone.") }
+        .confirmationDialog("Empty Trash?", isPresented: $confirmingEmptyTrash, titleVisibility: .visible) {
+            Button("Delete \(shownProjects.count) \(shownProjects.count == 1 ? "Project" : "Projects")", role: .destructive) { deletePermanently(shownProjects) }
+        } message: { Text("Every project in Trash is deleted permanently. This can't be undone.") }
         .onReceive(NotificationCenter.default.publisher(for: .newProject)) { _ in createProject() }
         .onChange(of: environment.router.findRequested) { searchFocused = true }
-        .alert("Import is not available yet", isPresented: $showingImportInfo) { Button("OK", role: .cancel) {} } message: { Text("Import remains outside the current product scope. Your existing projects are unchanged.") }
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -63,7 +72,11 @@ struct LibraryView: View {
             }
         }
         Button(project.isTrashed ? "Restore" : "Move to Trash", systemImage: project.isTrashed ? "arrow.uturn.backward" : "trash") { toggleTrash(project) }
+        if project.isTrashed { Button("Delete Permanently", systemImage: "trash.slash", role: .destructive) { projectToDelete = project } }
     }
+
+    /// Removes a project and its scripts for good. Its takes stay in Captions, where each can be deleted.
+    private func deletePermanently(_ projects: [StudioProject]) { projects.forEach(context.delete); try? context.save() }
 
     private func move(_ project: StudioProject, to folder: StudioFolder?) { project.folder = folder; project.modifiedAt = .now; try? context.save() }
     private func move(_ project: StudioProject, toNewFolder name: String) { let folder = StudioFolder(name: name); context.insert(folder); move(project, to: folder) }
@@ -90,7 +103,6 @@ private struct LibraryCommandBar: View {
     var searchFocused: FocusState<Bool>.Binding
     let filterAvailable: Bool
     let newProject: () -> Void
-    let importProject: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -107,7 +119,6 @@ private struct LibraryCommandBar: View {
                 .padding(.horizontal, 11).frame(width: 230, height: 34).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.compactRadius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.compactRadius).stroke(StudioTheme.separator))
             Divider().frame(height: 22)
             Button(action: newProject) { Label("New Project", systemImage: "plus") }.buttonStyle(.borderedProminent).keyboardShortcut("n", modifiers: .command)
-            Button(action: importProject) { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(.bordered).help("Import is not available in this version")
             Spacer(minLength: 8)
             if !folders.isEmpty { Picker("Folder", selection: $folderID) { Text("All Folders").tag(UUID?.none); ForEach(folders) { Text($0.name).tag(UUID?.some($0.id)) } }.labelsHidden().frame(width: 130).accessibilityLabel("Filter by folder") }
             Picker("Sort", selection: $sort) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 118).accessibilityLabel("Sort projects")
