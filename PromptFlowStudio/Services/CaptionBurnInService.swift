@@ -23,7 +23,7 @@ struct CaptionBurnInService: Sendable {
     /// One caption moment: a transparent frame-sized picture with the caption already in place.
     private struct Card: Sendable { let start: Double; let end: Double; let png: Data }
 
-    func export(videoURL: URL, document: CaptionDocument, preset: CaptionPreset) async throws -> URL {
+    func export(videoURL: URL, document: CaptionDocument, preset: CaptionPreset, effects: VideoEffects = VideoEffects()) async throws -> URL {
         let asset = AVURLAsset(url: videoURL)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptionBurnInError.noVideoTrack }
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
@@ -33,9 +33,10 @@ struct CaptionBurnInService: Sendable {
         // Kept as compressed pictures so long takes do not fill memory; each frame decodes only the one it needs.
         let images = cards.map { (start: $0.start, end: $0.end, image: CIImage(data: $0.png)) }
 
+        let cutout = effects.greenScreen ? PersonCutout(accurate: true) : nil
         let composition = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
             let time = request.compositionTime.seconds
-            var output = request.sourceImage
+            var output = effects.isEmpty ? request.sourceImage : effects.apply(to: request.sourceImage, cutout: cutout)
             if let card = images.first(where: { $0.start <= time && time < $0.end }), let image = card.image {
                 let fitted = image.transformed(by: CGAffineTransform(scaleX: output.extent.width / image.extent.width, y: output.extent.height / image.extent.height))
                 output = fitted.composited(over: output)

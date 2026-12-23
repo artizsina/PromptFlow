@@ -34,6 +34,8 @@ struct CaptionWorkspaceView: View {
     @State private var showingFineTune = false
     @State private var showingSubtitleExport = false
     @AppStorage("captionSize") private var captionSize = 1.0
+    @AppStorage("videoLook") private var videoLook = VideoLook.none.rawValue
+    @AppStorage("greenScreen") private var greenScreen = false
     @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
@@ -46,7 +48,16 @@ struct CaptionWorkspaceView: View {
     private var hasScript: Bool { !(session?.scriptSnapshot.isEmpty ?? true) }
     private var hasCaptions: Bool { !editing.document.segments.isEmpty }
     /// The chosen style at the chosen size, as shown on the video and saved into it.
-    private var shownPreset: CaptionPreset { var style = preset; style.fontSize = preset.fontSize * captionSize; return style }
+    private var shownPreset: CaptionPreset {
+        var style = preset
+        style.fontSize = preset.fontSize * captionSize
+        // A green word would vanish with the background when the green is keyed out, so it turns yellow instead.
+        if greenScreen && style.highlightColor.isGreenish { style.highlightColor = .yellow }
+        if greenScreen && style.textColor.isGreenish { style.textColor = .white }
+        return style
+    }
+    private var effects: VideoEffects { VideoEffects(look: VideoLook(rawValue: videoLook) ?? .none, greenScreen: greenScreen) }
+    private var isVoiceTake: Bool { playback.url?.pathExtension.lowercased() == "m4a" }
 
     /// One column, top to bottom: pick a take, watch it with captions on it, make captions, pick a style, fix lines, save.
     private var panels: some View {
@@ -107,6 +118,12 @@ struct CaptionWorkspaceView: View {
 
     /// Shown once a take has captions: style, the lines themselves, and saving.
     @ViewBuilder private var captionSteps: some View {
+        if !isVoiceTake {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Video").font(StudioType.sectionTitle)
+                VideoEffectsPicker(look: Binding(get: { VideoLook(rawValue: videoLook) ?? .none }, set: { videoLook = $0.rawValue }), greenScreen: $greenScreen)
+            }
+        }
         VStack(alignment: .leading, spacing: 8) {
             Text("Style").font(StudioType.sectionTitle)
             CaptionStyleStrip(preset: $preset)
@@ -116,7 +133,7 @@ struct CaptionWorkspaceView: View {
         if let url = playback.url, url.pathExtension.lowercased() != "m4a" {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Save").font(StudioType.sectionTitle)
-                CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset)
+                CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset, effects: effects)
             }
         }
         VStack(alignment: .leading, spacing: 4) {
@@ -151,6 +168,7 @@ struct CaptionWorkspaceView: View {
         .onAppear { if let saved = CaptionPreset.builtIns.first(where: { $0.name == captionStyleName }) { preset = saved }; loadSession() }
         .onChange(of: preset.name) { _, name in captionStyleName = name }
         .onDisappear { playback.pause() }
+        .onChange(of: effects, initial: true) { _, value in playback.setEffects(value) }
         .sheet(isPresented: $showingFineTune) { fineTune }
         .sheet(isPresented: $showingSubtitleExport) { NavigationStack { CaptionExportView(document: editing.document).navigationTitle("Subtitle File").toolbar { Button("Done") { showingSubtitleExport = false } } } }
         .onChange(of: session?.id) { loadSession() }
