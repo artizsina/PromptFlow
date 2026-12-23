@@ -62,7 +62,7 @@ private struct StudioSidebar: View {
             Section("Manage") { rows([.trash, .settings]) }
         }
         .listStyle(.sidebar)
-        .navigationTitle("PromptFlow")
+        .navigationTitle("SelfiePrompt")
         .safeAreaInset(edge: .bottom) { HStack(spacing: 10) { Image(systemName: "waveform.path.ecg.rectangle").foregroundStyle(.tint); VStack(alignment: .leading, spacing: 1) { Text("Studio").font(StudioType.cardTitle); Text("Ready to create").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(14).background(StudioTheme.panel) }
     }
     @ViewBuilder private func rows(_ items: [StudioDestination]) -> some View {

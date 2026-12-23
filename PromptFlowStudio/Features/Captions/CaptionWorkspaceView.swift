@@ -259,7 +259,7 @@ struct CaptionWorkspaceView: View {
         .alert("Delete this take?", isPresented: Binding(get: { takeToDelete != nil }, set: { if !$0 { takeToDelete = nil } })) {
             Button("Delete Take", role: .destructive) { if let take = takeToDelete { delete(take) }; takeToDelete = nil }
             Button("Cancel", role: .cancel) { takeToDelete = nil }
-        } message: { Text("The video and its captions are removed from PromptFlow. Copies you saved to Photos are kept.") }
+        } message: { Text("The video and its captions are removed from SelfiePrompt. Copies you saved to Photos are kept.") }
         #if os(iOS)
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos, preferredItemEncoding: .current)
         .onChange(of: photoItem) { _, item in guard let item else { return }; workTask?.cancel(); workTask = Task { await importPhoto(item) } }

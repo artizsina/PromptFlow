@@ -1,4 +1,4 @@
-# PromptFlow Studio
+# SelfiePrompt (formerly PromptFlow Studio)
 
 A native SwiftUI teleprompter and script workspace for iPhone, iPad, and Mac: write scripts, prompt from them, record a take, and caption it.
 
