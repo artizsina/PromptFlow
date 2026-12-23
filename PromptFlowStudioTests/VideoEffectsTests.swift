@@ -65,4 +65,31 @@ final class VideoEffectsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(VideoEffects.self, from: JSONEncoder().encode(session.videoEffects))
         XCTAssertEqual(decoded, session.videoEffects)
     }
+
+    private func solidImageFile(_ color: CIColor) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+        let image = CIImage(color: color).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+        try CIContext().writePNGRepresentation(of: image, to: url, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return url
+    }
+
+    func testBackgroundsTakeTurnsByStartTime() throws {
+        let red = try solidImageFile(CIColor(red: 1, green: 0, blue: 0)), blue = try solidImageFile(CIColor(red: 0, green: 0, blue: 1))
+        let backdrop = try XCTUnwrap(Backdrop([BackgroundClip(background: .image(blue), start: 5), BackgroundClip(background: .image(red), start: 0)]))
+        XCTAssertGreaterThan(centerColorOf(backdrop.image(at: 1)).0, 0.9)
+        XCTAssertGreaterThan(centerColorOf(backdrop.image(at: 6)).2, 0.9)
+    }
+
+    private func centerColorOf(_ image: CIImage?) -> (Double, Double, Double) {
+        guard let image else { return (0, 0, 0) }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        CIContext().render(image, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 4, y: 4, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
+    }
+
+    func testOldSingleBackgroundStillLoads() throws {
+        let old = #"{"look":"none","greenScreen":true,"background":"","personScale":0.6,"personOffsetX":0,"personOffsetY":0,"backgroundScale":1}"#
+        let effects = try JSONDecoder().decode(VideoEffects.self, from: Data(old.utf8))
+        XCTAssertTrue(effects.greenScreen); XCTAssertTrue(effects.clips.isEmpty); XCTAssertEqual(effects.personScale, 0.6, accuracy: 0.001)
+    }
 }

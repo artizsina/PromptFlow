@@ -8,6 +8,8 @@ struct EditorView: View {
     @Query private var projects: [StudioProject]
     @State private var saveTask: Task<Void, Never>?
     @State private var saveState = "Saved"
+    /// Which field the keyboard is typing into, so Done can put the keyboard away.
+    @FocusState private var typing: Bool
 
     private var project: StudioProject? { projects.first { $0.id == environment.router.selectedProjectID } ?? projects.first { !$0.isTrashed } }
     private var script: StudioScript? { project?.selectedScript }
@@ -21,12 +23,19 @@ struct EditorView: View {
 
     @ViewBuilder private func editor(project: StudioProject, script: StudioScript) -> some View {
         VStack(spacing: 0) {
-            HStack { TextField("Project title", text: Bindable(project).title).font(StudioType.sectionTitle).textFieldStyle(.plain).onChange(of: project.title) { scheduleSave(project, script) }; Spacer(); StudioStatusBadge(title: saveState, color: saveState == "Saved" ? StudioTheme.success : (saveState == Self.notSaved ? StudioTheme.warning : .secondary)); Text("\(script.wordCount) words · \(Duration.seconds(script.estimatedDuration).formatted(.time(pattern: .minuteSecond)))").font(StudioType.metadata).foregroundStyle(.secondary) }.padding(.horizontal, 22).padding(.vertical, 14)
+            HStack { TextField("Project title", text: Bindable(project).title).focused($typing).font(StudioType.sectionTitle).textFieldStyle(.plain).onChange(of: project.title) { scheduleSave(project, script) }; Spacer(); StudioStatusBadge(title: saveState, color: saveState == "Saved" ? StudioTheme.success : (saveState == Self.notSaved ? StudioTheme.warning : .secondary)); Text("\(script.wordCount) words · \(Duration.seconds(script.estimatedDuration).formatted(.time(pattern: .minuteSecond)))").font(StudioType.metadata).foregroundStyle(.secondary) }.padding(.horizontal, 22).padding(.vertical, 14)
             Divider()
-            TextEditor(text: Bindable(script).body).font(.body).scrollContentBackground(.hidden).padding(.horizontal, 24).frame(maxWidth: 820).frame(maxWidth: .infinity).onChange(of: script.body) { scheduleSave(project, script) }
+            TextEditor(text: Bindable(script).body).focused($typing).font(.body).scrollContentBackground(.hidden).padding(.horizontal, 24).frame(maxWidth: 820).frame(maxWidth: .infinity).onChange(of: script.body) { scheduleSave(project, script) }
         }
         .toolbar {
-            ToolbarItemGroup { Button { environment.router.destination = .prompter } label: { Label("Start Prompter", systemImage: "play.fill") } }
+            ToolbarItem(placement: .navigation) {
+                Button { typing = false; flushSave(); environment.router.destination = .library } label: { Label("Library", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                    .accessibilityLabel("Back to Library")
+            }
+            ToolbarItemGroup { Button { typing = false; environment.router.destination = .prompter } label: { Label("Start Prompter", systemImage: "play.fill") } }
+            #if os(iOS)
+            ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false }.fontWeight(.semibold) }
+            #endif
         }
     }
 

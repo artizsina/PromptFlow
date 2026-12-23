@@ -10,7 +10,7 @@ import Observation
     private(set) var effects = VideoEffects()
     @ObservationIgnored private var cutout: PersonCutout?
     @ObservationIgnored private var backdrop: Backdrop?
-    @ObservationIgnored private var backdropSource = GreenScreenBackground.green
+    @ObservationIgnored private var backdropClips: [BackgroundClip] = []
     let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -44,8 +44,8 @@ import Observation
         let effects = effects
         guard !effects.isEmpty else { item.videoComposition = nil; return }
         if effects.greenScreen, cutout == nil { cutout = PersonCutout(accurate: false) }
-        if effects.background != backdropSource { backdropSource = effects.background; backdrop = effects.greenScreen ? Backdrop(effects.background) : nil }
-        if !effects.greenScreen { backdrop = nil; backdropSource = .green }
+        if effects.clips != backdropClips { backdropClips = effects.clips; backdrop = effects.greenScreen ? Backdrop(effects.clips) : nil }
+        if !effects.greenScreen { backdrop = nil; backdropClips = [] }
         let cutout = effects.greenScreen ? cutout : nil, backdrop = backdrop
         Task {
             guard let composition = try? await AVMutableVideoComposition.videoComposition(with: item.asset, applyingCIFiltersWithHandler: { request in

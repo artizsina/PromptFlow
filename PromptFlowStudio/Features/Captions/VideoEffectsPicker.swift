@@ -64,12 +64,14 @@ private struct BackgroundMovie: Transferable {
 /// The color looks, the green screen switch, and, with green screen on, what goes behind you and how big each part is.
 struct VideoEffectsPicker: View {
     @Binding var effects: VideoEffects
+    /// Where the take is paused, for starting a background at that moment.
+    var currentTime: Double = 0
+    var seek: (Double) -> Void = { _ in }
     @State private var photoItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
     @State private var loading = false
     @State private var failed = false
 
-    private var backgroundKind: Int { switch effects.background { case .green: 0; case .image: 1; case .video: 2 } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -96,16 +98,21 @@ struct VideoEffectsPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Behind you").font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
-                chip("Green", systemImage: "square.fill", selected: backgroundKind == 0) { setBackground(.green) }
-                PhotosPicker(selection: $photoItem, matching: .images) { ChipLabel(title: backgroundKind == 1 ? "Change Photo" : "Photo", systemImage: "photo", selected: backgroundKind == 1) }.buttonStyle(.plain)
-                PhotosPicker(selection: $videoItem, matching: .videos) { ChipLabel(title: backgroundKind == 2 ? "Change Video" : "Video", systemImage: "film", selected: backgroundKind == 2) }.buttonStyle(.plain)
+                PhotosPicker(selection: $photoItem, matching: .images) { ChipLabel(title: "Add Photo", systemImage: "photo", selected: false) }.buttonStyle(.plain)
+                PhotosPicker(selection: $videoItem, matching: .videos) { ChipLabel(title: "Add Video", systemImage: "film", selected: false) }.buttonStyle(.plain)
                 if loading { ProgressView() }
+            }
+            if effects.clips.isEmpty {
+                Text("Solid green for now, ready to key out in a video editor. Add photos and videos to show them behind you instead.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(effects.clips.enumerated()), id: \.element.id) { index, clip in clipRow(clip, number: index + 1) }
+                Text("Each one shows until the next one starts. Pause the take where you want one to begin, then tap Start Here.").font(.caption).foregroundStyle(.secondary)
             }
             if failed { Text("That photo or video couldn't be opened. Try another one.").font(.caption).foregroundStyle(StudioTheme.warning) }
             slider("Your size", value: $effects.personScale, in: 0.3...1.5)
             slider("Left or right", value: $effects.personOffsetX, in: -0.5...0.5)
             slider("Down or up", value: $effects.personOffsetY, in: -0.5...0.5)
-            if backgroundKind != 0 { slider("Background size", value: $effects.backgroundScale, in: 1...3) }
+            if !effects.clips.isEmpty { slider("Background size", value: $effects.backgroundScale, in: 1...3) }
             Button("Reset Sizes") {
                 effects.personScale = 1; effects.personOffsetX = 0; effects.personOffsetY = 0; effects.backgroundScale = 1
             }.font(.callout)
@@ -127,8 +134,31 @@ struct VideoEffectsPicker: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func clipRow(_ clip: BackgroundClip, number: Int) -> some View {
+        let isVideo = if case .video = clip.background { true } else { false }
+        return HStack(spacing: 10) {
+            Image(systemName: isVideo ? "film" : "photo").frame(width: 24).foregroundStyle(.secondary)
+            Text("\(isVideo ? "Video" : "Photo") \(number)").font(.callout)
+            Button("from \(CaptionTime.format(clip.start))") { seek(clip.start) }.font(.callout.monospacedDigit()).buttonStyle(.borderless)
+                .accessibilityLabel("Starts at \(CaptionTime.format(clip.start)). Jump there.")
+            Spacer()
+            Button("Start Here") { setStart(of: clip.id, to: currentTime) }.font(.callout).buttonStyle(.bordered)
+            Button(role: .destructive) { effects.clips.removeAll { $0.id == clip.id } } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless).accessibilityLabel("Remove \(isVideo ? "video" : "photo") \(number)")
+        }
+    }
+
+    private func setStart(of id: UUID, to time: Double) {
+        guard let index = effects.clips.firstIndex(where: { $0.id == id }) else { return }
+        effects.clips[index].start = max(0, time)
+        effects.clips.sort { $0.start < $1.start }
+    }
+
+    /// The first background starts at the beginning; later ones where the take is paused.
     private func setBackground(_ background: GreenScreenBackground) {
-        effects.background = background
+        let start = effects.clips.isEmpty ? 0 : currentTime
+        effects.clips.append(BackgroundClip(background: background, start: start))
+        effects.clips.sort { $0.start < $1.start }
     }
 
     private func loadPhoto(_ item: PhotosPickerItem) async {

@@ -34,7 +34,7 @@ struct CaptionBurnInService: Sendable {
         let images = cards.map { (start: $0.start, end: $0.end, image: CIImage(data: $0.png)) }
 
         let cutout = effects.greenScreen ? PersonCutout(accurate: true) : nil
-        let backdrop = effects.greenScreen ? Backdrop(effects.background) : nil
+        let backdrop = effects.greenScreen ? Backdrop(effects.clips) : nil
         let composition = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
             let time = request.compositionTime.seconds
             var output = effects.isEmpty ? request.sourceImage : effects.apply(to: request.sourceImage, cutout: cutout, backdrop: backdrop, time: time)

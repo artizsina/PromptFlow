@@ -151,7 +151,7 @@ struct CaptionWorkspaceView: View {
                 CaptionSizeSlider(size: $captionSize)
             }
         case .effects:
-            if !isVoiceTake { VideoEffectsPicker(effects: effectsBinding) }
+            if !isVoiceTake { VideoEffectsPicker(effects: effectsBinding, currentTime: playback.currentTime) { playback.seek(to: $0) } }
         case .save:
             if let url = playback.url, !isVoiceTake {
                 CaptionedVideoBar(videoURL: url, document: editing.document, preset: shownPreset, effects: effects)
