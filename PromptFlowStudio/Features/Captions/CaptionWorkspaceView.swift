@@ -179,6 +179,9 @@ struct CaptionWorkspaceView: View {
         panels
         .background(StudioTheme.canvas)
         .navigationTitle("Captions")
+        #if os(iOS)
+        .toolbarBackground(.visible, for: .navigationBar)
+        #endif
         .onAppear { if let saved = CaptionPreset.builtIns.first(where: { $0.name == captionStyleName }) { preset = saved }; loadSession() }
         .onChange(of: preset.name) { _, name in captionStyleName = name }
         .onDisappear { playback.pause() }

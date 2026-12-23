@@ -1,3 +1,4 @@
+import CoreImage
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -24,6 +25,20 @@ enum GreenScreenBackgroundStore {
         case .video(let url): "video:" + url.lastPathComponent
         }
     }
+    /// Copies a picked photo into the backgrounds folder. Nil if it can't be read.
+    static func savePhoto(_ item: PhotosPickerItem) async -> GreenScreenBackground? {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+        let url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        guard (try? data.write(to: url)) != nil, CIImage(contentsOf: url) != nil else { try? FileManager.default.removeItem(at: url); return nil }
+        return .image(url)
+    }
+    /// Copies a picked video into the backgrounds folder. Nil if it can't be read.
+    static func saveVideo(_ item: PhotosPickerItem) async -> GreenScreenBackground? {
+        guard let movie = try? await item.loadTransferable(type: BackgroundMovie.self) else { return nil }
+        return .video(movie.url)
+    }
+
     /// Removes every saved background except `keep`, so old picks don't pile up.
     static func clean(keeping keep: GreenScreenBackground) {
         let kept: URL? = switch keep { case .green: nil; case .image(let url), .video(let url): url }
@@ -120,22 +135,17 @@ struct VideoEffectsPicker: View {
     private func loadPhoto(_ item: PhotosPickerItem) async {
         loading = true; failed = false
         defer { loading = false; photoItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self) else { failed = true; return }
-        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-        let url = GreenScreenBackgroundStore.folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
-        guard (try? data.write(to: url)) != nil, CIImage(contentsOf: url) != nil else { failed = true; return }
-        setBackground(.image(url))
+        if let background = await GreenScreenBackgroundStore.savePhoto(item) { setBackground(background) } else { failed = true }
     }
 
     private func loadVideo(_ item: PhotosPickerItem) async {
         loading = true; failed = false
         defer { loading = false; videoItem = nil }
-        guard let movie = try? await item.loadTransferable(type: BackgroundMovie.self) else { failed = true; return }
-        setBackground(.video(movie.url))
+        if let background = await GreenScreenBackgroundStore.saveVideo(item) { setBackground(background) } else { failed = true }
     }
 }
 
-private struct ChipLabel: View {
+struct ChipLabel: View {
     let title: String
     let systemImage: String?
     let selected: Bool

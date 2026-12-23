@@ -13,6 +13,14 @@ struct RecordingView: View {
     @AppStorage("recordingFontSize") private var fontSize = 30.0
     @AppStorage("recordingScriptBackground") private var scriptBackground = 0.5
     @AppStorage("countdownSeconds") private var countdownSeconds = 3
+    @AppStorage("recordWithBackground") private var showsBackground = false
+    @AppStorage("greenScreen") private var greenScreen = false
+    @AppStorage("greenScreenBackground") private var greenScreenBackground = ""
+    @AppStorage("greenScreenPersonScale") private var personScale = 1.0
+    @AppStorage("greenScreenPersonX") private var personX = 0.0
+    @AppStorage("greenScreenPersonY") private var personY = 0.0
+    @AppStorage("greenScreenBackgroundZoom") private var backgroundZoom = 1.0
+    @State private var backdropRestart = 0
     @State private var model: RecordingViewModel
     /// Separate from the full-screen prompter's engine, so the view underneath cannot also advance it.
     @State private var engine = TeleprompterEngine()
@@ -59,7 +67,10 @@ struct RecordingView: View {
             }.frame(maxWidth: .infinity)
         }
         .background {
-            if let camera = model.camera { CameraPreview(recorder: camera).background(.black).ignoresSafeArea() }
+            if let camera = model.camera {
+                if let backdrop { backdropScene(camera: camera, background: backdrop) }
+                else { CameraPreview(recorder: camera).background(.black).ignoresSafeArea() }
+            }
             else { LinearGradient(colors: [Color(white: 0.1), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         }
         .overlay { if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 110, weight: .bold)).foregroundStyle(.white).shadow(radius: 8).accessibilityLabel("Starting in \(value)") } }
@@ -77,6 +88,7 @@ struct RecordingView: View {
             if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning) }
             HStack { Image(systemName: "hare").accessibilityHidden(true); Slider(value: $speed, in: 10...120).accessibilityLabel("Scroll speed"); Image(systemName: "textformat.size").accessibilityHidden(true); Slider(value: $fontSize, in: 20...60).accessibilityLabel("Text size") }
             HStack { Image(systemName: "square.on.square.dashed").accessibilityHidden(true); Slider(value: $scriptBackground, in: 0...1).accessibilityLabel("Script background").accessibilityValue("\(Int((scriptBackground * 100).rounded())) percent dark"); Image(systemName: "square.fill").accessibilityHidden(true) }
+            if model.camera != nil { RecordingBackdropPicker(background: $greenScreenBackground, showsBackground: $showsBackground).disabled(isRecording || recordsAfterCountdown) }
             HStack {
                 StudioIconButton(systemImage: "xmark", label: "Close recorder") { dismiss() }.disabled(isRecording).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -111,7 +123,37 @@ struct RecordingView: View {
         if case .countingDown = engine.state { recordsAfterCountdown = true } else { startRecording() }
     }
 
-    private func startRecording() { recordsAfterCountdown = false; model.start(speed: engine.speed, position: scriptPosition) }
+    private func startRecording() {
+        recordsAfterCountdown = false
+        // The take will be shown over this background on the Captions screen, with the video starting from the top as it does now.
+        if backdrop != nil { greenScreen = true; backdropRestart += 1 }
+        model.start(speed: engine.speed, position: scriptPosition)
+    }
+
+    /// The photo or video to show behind you, if one is chosen and switched on.
+    private var backdrop: GreenScreenBackground? {
+        guard showsBackground, model.camera != nil else { return nil }
+        let background = GreenScreenBackgroundStore.decode(greenScreenBackground)
+        return background == .green ? nil : background
+    }
+
+    /// The background fills the screen and the camera sits in a window where you'll be placed in the finished video.
+    private func backdropScene(camera: CameraRecorderService, background: GreenScreenBackground) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let scale = max(0.3, personScale)
+            ZStack(alignment: .bottom) {
+                RecordingBackdropView(background: background, zoom: backgroundZoom, restartToken: backdropRestart)
+                CameraPreview(recorder: camera)
+                    .frame(width: size.width * scale, height: size.height * scale)
+                    .clipShape(RoundedRectangle(cornerRadius: scale < 0.98 ? 16 : 0, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(scale < 0.98 ? 0.5 : 0), lineWidth: 1))
+                    .offset(x: size.width * personX, y: -size.height * personY)
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .ignoresSafeArea()
+    }
 
     private func stateChanged(to state: TeleprompterState) {
         switch state {
