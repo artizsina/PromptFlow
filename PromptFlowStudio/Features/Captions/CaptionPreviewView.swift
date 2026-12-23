@@ -35,6 +35,14 @@ struct CaptionPreviewView: View {
         if state.lines.isEmpty { Text("Caption preview").font(.title2.weight(.semibold)).foregroundStyle(.white.opacity(0.45)) }
         else {
             let preset = state.preset
+            if preset.effect == .single, let line = state.lines.first, let word = line.words.first {
+                // One word, shrunk to fit if it is long, with room left at the sides for it to pop in bigger.
+                wordView(word, in: line, preset: preset)
+                    .lineLimit(1).minimumScaleFactor(0.3)
+                    .padding(.horizontal, 54 * scale)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10 * scale)
+            } else {
             VStack(spacing: preset.lineSpacing * scale) {
                 ForEach(state.lines) { line in
                     CaptionWordFlow(alignment: preset.textAlignment, spacing: spaceWidth(preset), lineSpacing: preset.lineSpacing * scale) {
@@ -45,6 +53,7 @@ struct CaptionPreviewView: View {
             .padding(.horizontal, 14 * scale).padding(.vertical, 10 * scale)
             .background(color(preset.backgroundColor).opacity(preset.backgroundOpacity), in: RoundedRectangle(cornerRadius: preset.cornerRadius * scale))
             .shadow(color: .black.opacity(0.65), radius: preset.shadowRadius * scale)
+            }
         }
     }
 
@@ -81,7 +90,6 @@ struct CaptionPreviewView: View {
             outlined(text.foregroundStyle(highlight), width: outline)
                 .shadow(color: .black.opacity(0.6), radius: 0, x: 0, y: 3 * scale)
                 .scaleEffect(1.4 - 0.4 * word.settle)
-                .fixedSize()
         case .reveal:
             outlined(text.foregroundStyle(active ? highlight : color(preset.textColor)), width: outline)
                 .opacity(active || word.isSpoken || preset.highlightMode != .word ? 1 : 0.5)
