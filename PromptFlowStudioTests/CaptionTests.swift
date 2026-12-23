@@ -34,10 +34,11 @@ final class CaptionTests: XCTestCase {
     }
 
     func testBuiltInPresetDefaults() throws {
-        XCTAssertEqual(CaptionPreset.builtIns.count, 14)
-        XCTAssertEqual(CaptionPreset.builtIns.map(\.name), ["Clean Minimal", "Bold Creator", "Pop", "Highlighter", "Neon Glow", "Word by Word", "Purple Box", "Underline", "Fire", "News Lower Third", "Karaoke", "Podcast", "Cinematic", "High Contrast"])
-        let clean = try XCTUnwrap(CaptionPreset.builtIns.first)
-        XCTAssertEqual(clean.maximumWordsPerLine, 6); XCTAssertEqual(clean.screenPosition, .lowerThird); XCTAssertTrue(clean.isBuiltIn)
+        XCTAssertEqual(CaptionPreset.builtIns.count, 11)
+        XCTAssertEqual(CaptionPreset.builtIns.map(\.name), ["One Word", "Bold Creator", "Pop", "Highlighter", "Neon Glow", "Word by Word", "Purple Box", "Underline", "Fire", "Karaoke", "High Contrast"])
+        XCTAssertTrue(CaptionPreset.builtIns.allSatisfy { $0.highlightMode == .word }, "every built-in style highlights the word being said")
+        let first = try XCTUnwrap(CaptionPreset.builtIns.first)
+        XCTAssertEqual(first.effect, .single); XCTAssertEqual(first.screenPosition, .lowerThird); XCTAssertTrue(first.isBuiltIn)
     }
 
     func testSRTFormatting() throws {
@@ -49,5 +50,24 @@ final class CaptionTests: XCTestCase {
         let document = CaptionDocument(segments: [CaptionSegment(startTime: 0, endTime: 2.01, text: "First cue", order: 0)])
         XCTAssertEqual(try CaptionExporter().webVTT(document), "WEBVTT\n\n00:00:00.000 --> 00:00:02.010\nFirst cue\n")
         XCTAssertEqual(CaptionExporter().validate(CaptionDocument()), .noSegments)
+    }
+
+    func testOneWordShowsOnlyTheWordBeingSaid() throws {
+        let style = try XCTUnwrap(CaptionPreset.builtIns.first { $0.name == "One Word" })
+        let words = [TimedCaptionWord(startTime: 0, endTime: 0.4, text: "called", order: 0), TimedCaptionWord(startTime: 0.4, endTime: 0.6, text: "the", order: 1), TimedCaptionWord(startTime: 1.0, endTime: 1.4, text: "dog", order: 2)]
+        let document = CaptionDocument(segments: [CaptionSegment(startTime: 0, endTime: 1.5, text: "Called the dog", order: 0, timedWords: words)])
+        let renderer = CaptionRenderer()
+        let first = renderer.render(document: document, at: 0.01, preset: style)
+        XCTAssertEqual(first.lines.flatMap(\.words).map(\.text), ["called"])
+        XCTAssertEqual(first.lines.first?.words.first?.settle, 0, "a word pops in at its biggest")
+        XCTAssertEqual(renderer.render(document: document, at: 0.3, preset: style).lines.first?.words.first?.settle, 1)
+        XCTAssertTrue(renderer.render(document: document, at: 0.8, preset: style).lines.isEmpty, "nothing shows in a pause")
+        XCTAssertEqual(renderer.render(document: document, at: 1.2, preset: style).lines.flatMap(\.words).map(\.text), ["dog"])
+    }
+
+    func testOneWordSharesOutTimeWithoutWordTimes() {
+        let segment = CaptionSegment(startTime: 2, endTime: 4, text: "go go", order: 0)
+        let times = CaptionRenderer.wordTimes(segment: segment, count: 2)
+        XCTAssertEqual(times.first?.start ?? 0, 2, accuracy: 0.001); XCTAssertEqual(times.first?.end ?? 0, 3, accuracy: 0.001); XCTAssertEqual(times.last?.end ?? 0, 4, accuracy: 0.001)
     }
 }

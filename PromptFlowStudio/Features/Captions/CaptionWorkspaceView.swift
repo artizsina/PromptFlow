@@ -14,7 +14,7 @@ struct CaptionWorkspaceView: View {
     @State private var playback = MediaPlaybackController()
     @State private var speech = SpeechTranscriptionService()
     @State private var editing = CaptionTimelineEditingService()
-    @State private var preset = CaptionPreset.builtIns.first ?? CaptionPreset(name: "Clean Minimal")
+    @State private var preset = CaptionPreset.builtIns.first ?? CaptionPreset(name: "One Word")
     @State private var selectedSegmentID: UUID?
     @State private var selectedIDs: Set<UUID> = []
     @State private var timelineZoom = 1.0

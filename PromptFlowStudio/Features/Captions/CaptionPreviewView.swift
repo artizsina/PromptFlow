@@ -77,6 +77,11 @@ struct CaptionPreviewView: View {
         case .underline:
             outlined(text.foregroundStyle(color(preset.textColor)), width: outline)
                 .overlay(alignment: .bottom) { Capsule().fill(highlight).frame(height: 5 * scale).offset(y: 4 * scale).opacity(active ? 1 : 0) }
+        case .single:
+            outlined(text.foregroundStyle(highlight), width: outline)
+                .shadow(color: .black.opacity(0.6), radius: 0, x: 0, y: 3 * scale)
+                .scaleEffect(1.4 - 0.4 * word.settle)
+                .fixedSize()
         case .reveal:
             outlined(text.foregroundStyle(active ? highlight : color(preset.textColor)), width: outline)
                 .opacity(active || word.isSpoken || preset.highlightMode != .word ? 1 : 0.5)
