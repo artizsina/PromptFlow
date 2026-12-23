@@ -57,7 +57,7 @@ struct RecordingView: View {
     private var recorder: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
+                ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine, follower: model.follower) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
                     .frame(maxWidth: 560)
                     .frame(height: geometry.size.height * (verticalSizeClass == .compact ? 0.5 : (model.mode == .voice ? 0.55 : 0.4)))
                     .padding(.horizontal, 12)
@@ -205,13 +205,28 @@ private struct ScriptOverlay: View {
     /// How dark the panel behind the script is: 0 shows the camera clearly through it, 1 is solid black.
     let backgroundOpacity: Double
     let engine: TeleprompterEngine
+    let follower: LiveWordFollower
     let onManualScroll: () -> Void
     @State private var dragStart: Double?
+
+    /// Words already said are dimmed and the next word to say is lit, once recording is listening.
+    private var highlighted: AttributedString {
+        var text = AttributedString(script)
+        let count = follower.spokenCount
+        guard follower.isListening || count > 0 else { return text }
+        for (index, word) in follower.words.enumerated() {
+            guard let range = Range(word.range, in: text) else { continue }
+            if index < count { text[range].foregroundColor = .white.opacity(0.45) }
+            else if index == count && follower.isListening { text[range].foregroundColor = .black; text[range].backgroundColor = .yellow }
+            else { break }
+        }
+        return text
+    }
 
     var body: some View {
         TimelineView(.animation(paused: engine.state != .playing)) { timeline in
             Color.clear.overlay(alignment: .top) {
-                Text(script.isEmpty ? "This script is empty." : script)
+                Text(script.isEmpty ? AttributedString("This script is empty.") : highlighted)
                     .font(.system(size: fontSize, weight: .semibold)).lineSpacing(fontSize * 0.25).multilineTextAlignment(.center).foregroundStyle(.white)
                     // Keeps the words readable over a bright room when the panel is see-through.
                     .shadow(color: .black.opacity(0.9 * (1 - backgroundOpacity)), radius: 3)
@@ -234,6 +249,14 @@ private struct ScriptOverlay: View {
 }
 
 extension View {
+    /// The same, presented for an item such as the recording mode.
+    @ViewBuilder func recorderCover<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        #if os(iOS)
+        fullScreenCover(item: item, content: content)
+        #else
+        sheet(item: item, content: content)
+        #endif
+    }
     /// Full screen on iPhone and iPad so the script can sit next to the camera; a sheet on Mac.
     @ViewBuilder func recorderCover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(iOS)

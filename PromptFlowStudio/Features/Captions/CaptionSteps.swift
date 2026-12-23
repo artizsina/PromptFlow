@@ -7,12 +7,14 @@ struct CaptionVideoStage: View {
     let document: CaptionDocument
     let preset: CaptionPreset
     let aspectRatio: CGFloat
+    var maxHeight: CGFloat = 520
 
     var body: some View {
         // A clear box in the video's own shape, at most 520 points tall, holds the player, so captions sit on the picture rather than on black bars.
         Color.clear
             .aspectRatio(aspectRatio, contentMode: .fit)
-            .frame(maxWidth: 520 * aspectRatio)
+            .frame(maxWidth: maxHeight * aspectRatio, maxHeight: maxHeight)
+            .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 VideoPlayer(player: playback.player) {
                     GeometryReader { geometry in

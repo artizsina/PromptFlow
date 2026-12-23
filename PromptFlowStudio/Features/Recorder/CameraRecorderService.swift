@@ -8,6 +8,9 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
     private(set) var state: CameraRecorderState = .idle
     let captureSession = AVCaptureSession()
     private let movieOutput = AVCaptureMovieFileOutput()
+    private let audioDataOutput = AVCaptureAudioDataOutput()
+    /// The microphone audio while recording, for following the script word by word.
+    let audioTap = AudioSampleTap()
     private var completion: ((Result<RecordedTake, Error>) -> Void)?
     private var configured = false
     @ObservationIgnored private var cameraDevice: AVCaptureDevice?
@@ -45,6 +48,11 @@ enum CameraRecorderState: Equatable { case idle, requestingPermission, ready, re
         guard captureSession.canAddInput(cameraInput), captureSession.canAddInput(audioInput), captureSession.canAddOutput(movieOutput) else { return "The recording session could not be configured." }
         captureSession.addInput(cameraInput); captureSession.addInput(audioInput); captureSession.addOutput(movieOutput)
         self.cameraDevice = cameraDevice; self.cameraInput = cameraInput
+        // Optional: if the device can't share the microphone with a second output, recording still works without word highlighting.
+        if captureSession.canAddOutput(audioDataOutput) {
+            captureSession.addOutput(audioDataOutput)
+            audioDataOutput.setSampleBufferDelegate(audioTap, queue: DispatchQueue(label: "PromptFlow.speechAudio"))
+        }
         return nil
     }
 
