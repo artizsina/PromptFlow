@@ -58,7 +58,13 @@ struct CaptionBurnInService: Sendable {
         var cards: [Card] = []
         for segment in document.orderedSegments where segment.endTime > segment.startTime {
             var times = [segment.startTime, segment.endTime]
-            if preset.highlightMode == .word { for word in segment.timedWords { times += [word.startTime, word.endTime] } }
+            if preset.effect == .single {
+                // Each word, plus the steps of its pop as it settles.
+                for word in CaptionRenderer.wordTimes(segment: segment, count: segment.text.split(whereSeparator: \.isWhitespace).count) {
+                    times += [word.start, word.end]
+                    for step in 1...CaptionRenderer.settleSteps { times.append(word.start + CaptionRenderer.settleDuration * Double(step) / Double(CaptionRenderer.settleSteps)) }
+                }
+            } else if preset.highlightMode == .word { for word in segment.timedWords { times += [word.startTime, word.endTime] } }
             let bounds = Array(Set(times.filter { $0 >= segment.startTime && $0 <= segment.endTime })).sorted()
             var previous: RenderableCaptionState?
             for (start, end) in zip(bounds, bounds.dropFirst()) where end - start > 0.001 {

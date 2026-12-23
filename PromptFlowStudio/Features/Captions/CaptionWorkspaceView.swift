@@ -14,7 +14,7 @@ struct CaptionWorkspaceView: View {
     @State private var playback = MediaPlaybackController()
     @State private var speech = SpeechTranscriptionService()
     @State private var editing = CaptionTimelineEditingService()
-    @State private var preset = CaptionPreset.builtIns.first ?? CaptionPreset(name: "Clean Minimal")
+    @State private var preset = CaptionPreset.builtIns.first ?? CaptionPreset(name: "One Word")
     @State private var selectedSegmentID: UUID?
     @State private var selectedIDs: Set<UUID> = []
     @State private var timelineZoom = 1.0
@@ -215,7 +215,7 @@ struct CaptionWorkspaceView: View {
             Button("Cancel", role: .cancel) { takeToDelete = nil }
         } message: { Text("The video and its captions are removed from PromptFlow. Copies you saved to Photos are kept.") }
         #if os(iOS)
-        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos)
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos, preferredItemEncoding: .current)
         .onChange(of: photoItem) { _, item in guard let item else { return }; workTask?.cancel(); workTask = Task { await importPhoto(item) } }
         #endif
     }

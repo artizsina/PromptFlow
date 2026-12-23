@@ -36,6 +36,8 @@ enum CaptionWordEffect: String, Codable, CaseIterable, Identifiable, Sendable {
     case underline
     /// Words not yet said are faint; the word being said turns the highlight color.
     case reveal
+    /// Only the word being said is shown, big, popping in and settling, with nothing on screen between words.
+    case single
     var id: Self { self }
 }
 
@@ -69,8 +71,12 @@ struct CaptionPreset: Codable, Equatable, Identifiable, Sendable {
         self.id = id; self.name = name; self.isBuiltIn = isBuiltIn; self.fontFamily = fontFamily; self.fontWeight = fontWeight; self.fontSize = max(12, fontSize); self.lineSpacing = max(0, lineSpacing); self.letterSpacing = letterSpacing; self.textAlignment = textAlignment; self.capitalization = capitalization; self.maximumWordsPerLine = max(1, maximumWordsPerLine); self.lineMode = lineMode; self.textColor = textColor; self.highlightColor = highlightColor; self.backgroundColor = backgroundColor; self.backgroundOpacity = min(1, max(0, backgroundOpacity)); self.outlineWidth = max(0, outlineWidth); self.shadowRadius = max(0, shadowRadius); self.cornerRadius = max(0, cornerRadius); self.screenPosition = screenPosition; self.highlightMode = highlightMode; self.wordEffect = wordEffect
     }
 
+    /// A bright, slightly green yellow that stands out on any video.
+    static let oneWordYellow = CaptionColor(red: 0.96, green: 0.95, blue: 0.12)
+
+    /// Every built-in style highlights the word being said; the first is the default.
     static let builtIns: [CaptionPreset] = [
-        CaptionPreset(name: "Clean Minimal", isBuiltIn: true, fontWeight: .medium, fontSize: 38, backgroundOpacity: 0.35, highlightMode: .none),
+        CaptionPreset(name: "One Word", isBuiltIn: true, fontWeight: .heavy, fontSize: 76, capitalization: .lowercase, maximumWordsPerLine: 1, lineMode: .oneLine, textColor: oneWordYellow, highlightColor: oneWordYellow, backgroundOpacity: 0, outlineWidth: 3.5, shadowRadius: 5, wordEffect: .single),
         CaptionPreset(name: "Bold Creator", isBuiltIn: true, fontWeight: .heavy, fontSize: 44, capitalization: .uppercase, maximumWordsPerLine: 4, backgroundOpacity: 0.15, outlineWidth: 2),
         CaptionPreset(name: "Pop", isBuiltIn: true, fontWeight: .heavy, fontSize: 44, capitalization: .uppercase, maximumWordsPerLine: 3, highlightColor: CaptionColor(red: 0.3, green: 0.95, blue: 0.4), backgroundOpacity: 0, outlineWidth: 2.5, shadowRadius: 4, wordEffect: .pop),
         CaptionPreset(name: "Highlighter", isBuiltIn: true, fontWeight: .heavy, fontSize: 40, maximumWordsPerLine: 4, backgroundOpacity: 0, outlineWidth: 2, shadowRadius: 4, wordEffect: .box),
@@ -79,10 +85,7 @@ struct CaptionPreset: Codable, Equatable, Identifiable, Sendable {
         CaptionPreset(name: "Purple Box", isBuiltIn: true, fontWeight: .bold, fontSize: 40, capitalization: .uppercase, maximumWordsPerLine: 4, highlightColor: CaptionColor(red: 0.55, green: 0.35, blue: 1), backgroundOpacity: 0, outlineWidth: 2, shadowRadius: 3, wordEffect: .box),
         CaptionPreset(name: "Underline", isBuiltIn: true, fontWeight: .bold, fontSize: 40, maximumWordsPerLine: 5, highlightColor: CaptionColor(red: 0.25, green: 0.82, blue: 1), backgroundOpacity: 0.4, shadowRadius: 2, wordEffect: .underline),
         CaptionPreset(name: "Fire", isBuiltIn: true, fontWeight: .heavy, fontSize: 46, capitalization: .uppercase, maximumWordsPerLine: 3, highlightColor: CaptionColor(red: 1, green: 0.5, blue: 0.1), backgroundOpacity: 0, outlineWidth: 2.5, shadowRadius: 5, wordEffect: .pop),
-        CaptionPreset(name: "News Lower Third", isBuiltIn: true, fontFamily: "System", fontWeight: .bold, fontSize: 34, textAlignment: .leading, maximumWordsPerLine: 8, backgroundOpacity: 0.82, cornerRadius: 2, screenPosition: .lowerThird, highlightMode: .line),
         CaptionPreset(name: "Karaoke", isBuiltIn: true, fontWeight: .bold, fontSize: 46, highlightColor: CaptionColor(red: 0.25, green: 0.82, blue: 1), backgroundOpacity: 0.25, highlightMode: .word),
-        CaptionPreset(name: "Podcast", isBuiltIn: true, fontWeight: .semibold, fontSize: 40, maximumWordsPerLine: 7, backgroundOpacity: 0.68, screenPosition: .bottom, highlightMode: .line),
-        CaptionPreset(name: "Cinematic", isBuiltIn: true, fontFamily: "System Serif", fontWeight: .medium, fontSize: 36, letterSpacing: 1.2, maximumWordsPerLine: 8, backgroundOpacity: 0, shadowRadius: 6, screenPosition: .bottom, highlightMode: .none),
         CaptionPreset(name: "High Contrast", isBuiltIn: true, fontWeight: .bold, fontSize: 44, maximumWordsPerLine: 5, backgroundOpacity: 0.92, outlineWidth: 1, shadowRadius: 0, highlightMode: .word)
     ]
 }
