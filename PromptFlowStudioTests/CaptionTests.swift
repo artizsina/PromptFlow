@@ -58,11 +58,13 @@ final class CaptionTests: XCTestCase {
         let document = CaptionDocument(segments: [CaptionSegment(startTime: 0, endTime: 1.5, text: "Called the dog", order: 0, timedWords: words)])
         let renderer = CaptionRenderer()
         let first = renderer.render(document: document, at: 0.01, preset: style)
-        XCTAssertEqual(first.lines.flatMap(\.words).map(\.text), ["called"])
+        XCTAssertEqual(first.lines.flatMap(\.words).map(\.text), ["Called"])
         XCTAssertEqual(first.lines.first?.words.first?.settle, 0, "a word pops in at its biggest")
         XCTAssertEqual(renderer.render(document: document, at: 0.3, preset: style).lines.first?.words.first?.settle, 1)
         XCTAssertTrue(renderer.render(document: document, at: 0.8, preset: style).lines.isEmpty, "nothing shows in a pause")
         XCTAssertEqual(renderer.render(document: document, at: 1.2, preset: style).lines.flatMap(\.words).map(\.text), ["dog"])
+                let named = CaptionDocument(segments: [CaptionSegment(startTime: 0, endTime: 1, text: "Sina", order: 0)])
+        XCTAssertEqual(renderer.render(document: named, at: 0.5, preset: style).lines.first?.words.first?.text, "Sina", "One Word keeps capitals as typed")
     }
 
     func testOneWordSharesOutTimeWithoutWordTimes() {

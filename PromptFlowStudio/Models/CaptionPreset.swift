@@ -76,7 +76,7 @@ struct CaptionPreset: Codable, Equatable, Identifiable, Sendable {
 
     /// Every built-in style highlights the word being said; the first is the default.
     static let builtIns: [CaptionPreset] = [
-        CaptionPreset(name: "One Word", isBuiltIn: true, fontWeight: .heavy, fontSize: 76, capitalization: .lowercase, maximumWordsPerLine: 1, lineMode: .oneLine, textColor: oneWordYellow, highlightColor: oneWordYellow, backgroundOpacity: 0, outlineWidth: 3.5, shadowRadius: 5, wordEffect: .single),
+        CaptionPreset(name: "One Word", isBuiltIn: true, fontWeight: .heavy, fontSize: 76, maximumWordsPerLine: 1, lineMode: .oneLine, textColor: oneWordYellow, highlightColor: oneWordYellow, backgroundOpacity: 0, outlineWidth: 3.5, shadowRadius: 5, wordEffect: .single),
         CaptionPreset(name: "Bold Creator", isBuiltIn: true, fontWeight: .heavy, fontSize: 44, capitalization: .uppercase, maximumWordsPerLine: 4, backgroundOpacity: 0.15, outlineWidth: 2),
         CaptionPreset(name: "Pop", isBuiltIn: true, fontWeight: .heavy, fontSize: 44, capitalization: .uppercase, maximumWordsPerLine: 3, highlightColor: CaptionColor(red: 0.3, green: 0.95, blue: 0.4), backgroundOpacity: 0, outlineWidth: 2.5, shadowRadius: 4, wordEffect: .pop),
         CaptionPreset(name: "Highlighter", isBuiltIn: true, fontWeight: .heavy, fontSize: 40, maximumWordsPerLine: 4, backgroundOpacity: 0, outlineWidth: 2, shadowRadius: 4, wordEffect: .box),
