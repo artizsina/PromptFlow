@@ -92,4 +92,14 @@ final class VideoEffectsTests: XCTestCase {
         let effects = try JSONDecoder().decode(VideoEffects.self, from: Data(old.utf8))
         XCTAssertTrue(effects.greenScreen); XCTAssertTrue(effects.clips.isEmpty); XCTAssertEqual(effects.personScale, 0.6, accuracy: 0.001)
     }
+
+    func testBigPhotosAreShrunkWhenSaved() throws {
+        let big = CIImage(color: CIColor(red: 0, green: 0.5, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 6000, height: 4000))
+        let data = try XCTUnwrap(CIContext().jpegRepresentation(of: big, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("jpg")
+        XCTAssertTrue(GreenScreenBackgroundStore.shrinkPhoto(data, to: url))
+        let saved = try XCTUnwrap(CIImage(contentsOf: url))
+        XCTAssertEqual(saved.extent.width, 2560, accuracy: 1)
+        XCTAssertEqual(saved.extent.height, 1707, accuracy: 1)
+    }
 }

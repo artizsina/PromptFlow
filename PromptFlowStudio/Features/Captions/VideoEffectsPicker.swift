@@ -1,4 +1,5 @@
 import CoreImage
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -25,17 +26,30 @@ enum GreenScreenBackgroundStore {
         case .video(let url): "video:" + url.lastPathComponent
         }
     }
-    /// Copies a picked photo into the backgrounds folder. Nil if it can't be read.
-    static func savePhoto(_ item: PhotosPickerItem) async -> GreenScreenBackground? {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
-        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-        let url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
-        guard (try? data.write(to: url)) != nil, CIImage(contentsOf: url) != nil else { try? FileManager.default.removeItem(at: url); return nil }
-        return .image(url)
+    /// Saves a picked photo into the backgrounds folder, shrunk to video size so it is quick to save and to draw. Nil if it can't be read.
+    @MainActor static func savePhoto(_ item: PhotosPickerItem, progress: @escaping @MainActor (Double) -> Void = { _ in }) async -> GreenScreenBackground? {
+        guard let data = await PickedItemLoader.load(item, as: Data.self, progress: progress) else { return nil }
+        let url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("jpg")
+        let saved = await Task.detached(priority: .userInitiated) { shrinkPhoto(data, to: url) }.value
+        return saved ? .image(url) : nil
     }
+
+    /// Writes the photo as a JPEG no bigger than 2560 pixels on its long side, turned upright.
+    nonisolated static func shrinkPhoto(_ data: Data, to url: URL, maxPixels: Int = 2560) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+              ] as CFDictionary),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(destination)
+    }
+
     /// Copies a picked video into the backgrounds folder. Nil if it can't be read.
-    static func saveVideo(_ item: PhotosPickerItem) async -> GreenScreenBackground? {
-        guard let movie = try? await item.loadTransferable(type: BackgroundMovie.self) else { return nil }
+    @MainActor static func saveVideo(_ item: PhotosPickerItem, progress: @escaping @MainActor (Double) -> Void = { _ in }) async -> GreenScreenBackground? {
+        guard let movie = await PickedItemLoader.load(item, as: BackgroundMovie.self, progress: progress) else { return nil }
         return .video(movie.url)
     }
 
@@ -49,7 +63,7 @@ enum GreenScreenBackgroundStore {
 }
 
 /// A picked background video, copied straight into the backgrounds folder.
-private struct BackgroundMovie: Transferable {
+private struct BackgroundMovie: Transferable, Sendable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { movie in SentTransferredFile(movie.url) } importing: { received in
@@ -57,6 +71,21 @@ private struct BackgroundMovie: Transferable {
             let copy = GreenScreenBackgroundStore.folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return BackgroundMovie(url: copy)
+        }
+    }
+}
+
+/// Loads a picked photo or video and reports how far along it is, since one kept in iCloud is downloaded first.
+enum PickedItemLoader {
+    @MainActor static func load<T: Transferable & Sendable>(_ item: PhotosPickerItem, as type: T.Type, progress: @escaping @MainActor (Double) -> Void) async -> T? {
+        await withCheckedContinuation { continuation in
+            let loading = item.loadTransferable(type: type) { result in continuation.resume(returning: try? result.get()) }
+            Task { @MainActor in
+                while !loading.isFinished && !loading.isCancelled {
+                    progress(loading.fractionCompleted)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
         }
     }
 }
@@ -70,6 +99,7 @@ struct VideoEffectsPicker: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
     @State private var loading = false
+    @State private var loadProgress = 0.0
     @State private var failed = false
 
 
@@ -98,9 +128,9 @@ struct VideoEffectsPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Behind you").font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
-                PhotosPicker(selection: $photoItem, matching: .images) { ChipLabel(title: "Add Photo", systemImage: "photo", selected: false) }.buttonStyle(.plain)
-                PhotosPicker(selection: $videoItem, matching: .videos) { ChipLabel(title: "Add Video", systemImage: "film", selected: false) }.buttonStyle(.plain)
-                if loading { ProgressView() }
+                PhotosPicker(selection: $photoItem, matching: .images, preferredItemEncoding: .current) { ChipLabel(title: "Add Photo", systemImage: "photo", selected: false) }.buttonStyle(.plain)
+                PhotosPicker(selection: $videoItem, matching: .videos, preferredItemEncoding: .current) { ChipLabel(title: "Add Video", systemImage: "film", selected: false) }.buttonStyle(.plain)
+                if loading { LoadingLabel(progress: loadProgress) }
             }
             if effects.clips.isEmpty {
                 Text("Solid green for now, ready to key out in a video editor. Add photos and videos to show them behind you instead.").font(.caption).foregroundStyle(.secondary)
@@ -162,15 +192,29 @@ struct VideoEffectsPicker: View {
     }
 
     private func loadPhoto(_ item: PhotosPickerItem) async {
-        loading = true; failed = false
+        loading = true; loadProgress = 0; failed = false
         defer { loading = false; photoItem = nil }
-        if let background = await GreenScreenBackgroundStore.savePhoto(item) { setBackground(background) } else { failed = true }
+        if let background = await GreenScreenBackgroundStore.savePhoto(item, progress: { loadProgress = $0 }) { setBackground(background) } else { failed = true }
     }
 
     private func loadVideo(_ item: PhotosPickerItem) async {
-        loading = true; failed = false
+        loading = true; loadProgress = 0; failed = false
         defer { loading = false; videoItem = nil }
-        if let background = await GreenScreenBackgroundStore.saveVideo(item) { setBackground(background) } else { failed = true }
+        if let background = await GreenScreenBackgroundStore.saveVideo(item, progress: { loadProgress = $0 }) { setBackground(background) } else { failed = true }
+    }
+}
+
+/// A spinner, with how much is done once a download from iCloud is under way.
+struct LoadingLabel: View {
+    let progress: Double
+    var body: some View {
+        HStack(spacing: 6) {
+            ProgressView()
+            if progress > 0.02 && progress < 1 { Text(progress, format: .percent.precision(.fractionLength(0))).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+        .accessibilityValue(progress > 0.02 ? Text(progress, format: .percent.precision(.fractionLength(0))) : Text(""))
     }
 }
 

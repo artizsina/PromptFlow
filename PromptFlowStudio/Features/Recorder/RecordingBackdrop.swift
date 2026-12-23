@@ -75,6 +75,7 @@ struct RecordingBackdropPicker: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
     @State private var loading = false
+    @State private var loadProgress = 0.0
 
     private var current: GreenScreenBackground { GreenScreenBackgroundStore.decode(background) }
     private var kind: Int { guard showsBackground else { return 0 }; switch current { case .green: return 0; case .image: return 1; case .video: return 2 } }
@@ -83,17 +84,17 @@ struct RecordingBackdropPicker: View {
         HStack(spacing: 8) {
             Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
             Button { showsBackground = false } label: { ChipLabel(title: "No Background", systemImage: nil, selected: kind == 0) }.buttonStyle(.plain)
-            PhotosPicker(selection: $photoItem, matching: .images) { ChipLabel(title: "Photo", systemImage: nil, selected: kind == 1) }.buttonStyle(.plain)
-            PhotosPicker(selection: $videoItem, matching: .videos) { ChipLabel(title: "Video", systemImage: nil, selected: kind == 2) }.buttonStyle(.plain)
-            if loading { ProgressView() }
+            PhotosPicker(selection: $photoItem, matching: .images, preferredItemEncoding: .current) { ChipLabel(title: "Photo", systemImage: nil, selected: kind == 1) }.buttonStyle(.plain)
+            PhotosPicker(selection: $videoItem, matching: .videos, preferredItemEncoding: .current) { ChipLabel(title: "Video", systemImage: nil, selected: kind == 2) }.buttonStyle(.plain)
+            if loading { LoadingLabel(progress: loadProgress) }
             Spacer(minLength: 0)
         }
-        .onChange(of: photoItem) { _, item in if let item { Task { await pick { await GreenScreenBackgroundStore.savePhoto(item) }; photoItem = nil } } }
-        .onChange(of: videoItem) { _, item in if let item { Task { await pick { await GreenScreenBackgroundStore.saveVideo(item) }; videoItem = nil } } }
+        .onChange(of: photoItem) { _, item in if let item { Task { await pick { await GreenScreenBackgroundStore.savePhoto(item, progress: { loadProgress = $0 }) }; photoItem = nil } } }
+        .onChange(of: videoItem) { _, item in if let item { Task { await pick { await GreenScreenBackgroundStore.saveVideo(item, progress: { loadProgress = $0 }) }; videoItem = nil } } }
     }
 
     private func pick(_ save: () async -> GreenScreenBackground?) async {
-        loading = true; defer { loading = false }
+        loading = true; loadProgress = 0; defer { loading = false }
         guard let picked = await save() else { return }
         background = GreenScreenBackgroundStore.encode(picked)
         showsBackground = true
