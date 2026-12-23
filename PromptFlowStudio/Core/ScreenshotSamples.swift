@@ -46,7 +46,7 @@ enum ScreenshotSamples {
     private static let launchScript = """
     Hi, I'm so glad you're here. Today I want to show you something we have been building for a long time.
     Recording yourself should feel easy. You should be able to look into the lens, read every word, and still sound natural.
-    That is why we made PromptFlow. Your script scrolls right under the camera, at your pace, while you record.
+    That is why we made SelfiePrompt. Your script scrolls right under the camera, at your pace, while you record.
     When you are done, your captions are already timed to what you said.
     """
 }

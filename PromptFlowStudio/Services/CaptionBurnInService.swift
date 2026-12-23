@@ -47,7 +47,7 @@ struct CaptionBurnInService: Sendable {
 
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { throw CaptionBurnInError.exportFailed("Exporting is not available.") }
         session.videoComposition = composition
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("PromptFlow Captioned \(UUID().uuidString.prefix(8))").appendingPathExtension("mov")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("SelfiePrompt \(UUID().uuidString.prefix(8))").appendingPathExtension("mov")
         do { try await session.export(to: destination, as: .mov) } catch { throw CaptionBurnInError.exportFailed(error.localizedDescription) }
         return destination
     }

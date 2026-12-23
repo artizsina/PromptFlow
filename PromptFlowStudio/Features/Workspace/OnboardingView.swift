@@ -13,7 +13,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Label("PromptFlow Studio", systemImage: "waveform.path.ecg.rectangle").font(StudioType.cardTitle); Spacer(); Button("Skip", action: finish).buttonStyle(.plain).foregroundStyle(.secondary) }.padding(24)
+            HStack { Label("SelfiePrompt", systemImage: "waveform.path.ecg.rectangle").font(StudioType.cardTitle); Spacer(); Button("Skip", action: finish).buttonStyle(.plain).foregroundStyle(.secondary) }.padding(24)
             Spacer()
             let item = pages[page]
             VStack(spacing: 22) {

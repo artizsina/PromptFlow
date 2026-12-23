@@ -6,7 +6,7 @@ enum VideoSaveError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingFile: "The video file could not be found."
-        case .notAuthorized: "Allow PromptFlow Studio to add to Photos in your device's privacy settings, then try again."
+        case .notAuthorized: "Allow SelfiePrompt to add to Photos in your device's privacy settings, then try again."
         }
     }
 }
