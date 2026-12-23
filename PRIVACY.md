@@ -1,6 +1,6 @@
 # PromptFlow Privacy Policy
 
-Effective December 22, 2026
+Effective December 23, 2026
 
 PromptFlow is a teleprompter and caption app. This policy explains what the app does with your information. In short, everything you create stays on your device, and we do not collect any of it.
 
@@ -11,7 +11,8 @@ Nothing. PromptFlow has no accounts, no analytics, no advertising and no trackin
 ## What stays on your device
 
 - **Scripts, projects and folders** you write in the app.
-- **Recordings (takes)** you make with the camera, and videos you import.
+- **Recordings (takes)** you make with the camera or microphone, and videos you import.
+- **Background photos and videos** you choose to show behind you, and each take's look, green screen and background settings.
 - **Captions** you create, import or edit.
 - **Settings** such as prompter speed and text size.
 
@@ -21,16 +22,18 @@ These are stored in the app's own storage on your device. They are included in y
 
 - **Camera and microphone** are used only while the recorder is open, to record your take. You choose whether to allow access, and you can change that in Settings at any time.
 - **Saving to Photos** asks for add-only access, which lets PromptFlow add a video to your library without seeing your other photos.
-- **Importing a video** uses the system picker, so PromptFlow only receives the video you choose.
+- **Importing a video, or choosing photos and videos to show behind you,** uses the system picker, so PromptFlow only receives the items you choose. PromptFlow keeps its own copy of a chosen background on your device.
 
 ## Auto Caption and speech recognition
 
-Auto Caption and Auto-Sync use Apple's speech recognition to turn a take's audio into captions.
+**While you record**, PromptFlow listens so it can light up each script word as you say it, and saves when each word was said with the take to time its captions. This uses Apple's speech recognition **on your device only**. That audio is never sent anywhere. If your device can't recognize your language offline, there is no highlighting.
+
+**Auto Caption and Auto-Sync** use Apple's speech recognition to turn a take's audio into captions.
 
 - For languages your device can recognize offline, the audio is processed **on your device** and is not sent anywhere.
 - For languages that need Apple's speech service, the audio is **sent to Apple** to be recognized. PromptFlow tells you which applies before you start. Apple handles that audio under its own privacy policy: https://www.apple.com/legal/privacy/
 
-PromptFlow only sends audio when you start Auto Caption or Auto-Sync yourself.
+PromptFlow only sends audio to Apple when you start Auto Caption or Auto-Sync yourself.
 
 ## Sharing
 

@@ -160,11 +160,13 @@ final class SpeechListener: @unchecked Sendable {
     private var task: SFSpeechRecognitionTask?
 
     init?(contextualStrings: [String], onResult: @escaping @Sendable ([Segment], Bool) -> Void) {
-        guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable else { return nil }
+        // On the device only: audio heard while recording is never sent anywhere. Without offline recognition there is simply no highlighting.
+        guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+              recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { return nil }
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         request.contextualStrings = contextualStrings
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.requiresOnDeviceRecognition = true
         task = recognizer.recognitionTask(with: request) { result, error in
             if let result {
                 let segments = result.bestTranscription.segments.map { Segment(text: $0.substring, timestamp: $0.timestamp) }
