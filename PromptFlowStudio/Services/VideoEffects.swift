@@ -55,7 +55,7 @@ enum GreenScreenBackground: Equatable, Sendable {
 }
 
 /// The look and green screen chosen for a take, applied the same way while it plays and when it is saved.
-struct VideoEffects: Equatable, Sendable {
+struct VideoEffects: Equatable, Sendable, Codable {
     var look: VideoLook = .none
     /// Keeps only the person, over pure green or over a photo or video of the user's choice.
     var greenScreen = false
@@ -71,6 +71,33 @@ struct VideoEffects: Equatable, Sendable {
     var isEmpty: Bool { look == .none && !greenScreen }
     /// True when the result is meant to be keyed out in a video editor, so nothing else may be green.
     var keysToGreen: Bool { greenScreen && background == .green }
+
+    private enum CodingKeys: String, CodingKey { case look, greenScreen, background, personScale, personOffsetX, personOffsetY, backgroundScale }
+
+    init(look: VideoLook = .none, greenScreen: Bool = false, background: GreenScreenBackground = .green, personScale: Double = 1, personOffsetX: Double = 0, personOffsetY: Double = 0, backgroundScale: Double = 1) {
+        self.look = look; self.greenScreen = greenScreen; self.background = background
+        self.personScale = personScale; self.personOffsetX = personOffsetX; self.personOffsetY = personOffsetY; self.backgroundScale = backgroundScale
+    }
+
+    /// The background is stored by file name, since the app's folder moves when it is updated.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        look = VideoLook(rawValue: (try? values.decode(String.self, forKey: .look)) ?? "") ?? .none
+        greenScreen = (try? values.decode(Bool.self, forKey: .greenScreen)) ?? false
+        background = GreenScreenBackgroundStore.decode((try? values.decode(String.self, forKey: .background)) ?? "")
+        personScale = (try? values.decode(Double.self, forKey: .personScale)) ?? 1
+        personOffsetX = (try? values.decode(Double.self, forKey: .personOffsetX)) ?? 0
+        personOffsetY = (try? values.decode(Double.self, forKey: .personOffsetY)) ?? 0
+        backgroundScale = (try? values.decode(Double.self, forKey: .backgroundScale)) ?? 1
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(look.rawValue, forKey: .look); try values.encode(greenScreen, forKey: .greenScreen)
+        try values.encode(GreenScreenBackgroundStore.encode(background), forKey: .background)
+        try values.encode(personScale, forKey: .personScale); try values.encode(personOffsetX, forKey: .personOffsetX)
+        try values.encode(personOffsetY, forKey: .personOffsetY); try values.encode(backgroundScale, forKey: .backgroundScale)
+    }
 
     /// Pure chroma green, the color video editors key out by default.
     static let keyGreen = CIColor(red: 0, green: 177.0 / 255.0, blue: 64.0 / 255.0)

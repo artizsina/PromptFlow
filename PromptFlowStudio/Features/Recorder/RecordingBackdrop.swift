@@ -96,7 +96,6 @@ struct RecordingBackdropPicker: View {
         loading = true; defer { loading = false }
         guard let picked = await save() else { return }
         background = GreenScreenBackgroundStore.encode(picked)
-        GreenScreenBackgroundStore.clean(keeping: picked)
         showsBackground = true
     }
 }

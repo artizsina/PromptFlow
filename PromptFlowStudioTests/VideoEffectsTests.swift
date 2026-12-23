@@ -50,4 +50,19 @@ final class VideoEffectsTests: XCTestCase {
         XCTAssertTrue(VideoEffects(greenScreen: true).keysToGreen)
         XCTAssertFalse(VideoEffects(greenScreen: true, background: .image(URL(fileURLWithPath: "/x.png"))).keysToGreen)
     }
+
+    func testEveryNewTakeStartsPlain() {
+        XCTAssertTrue(RecordingSession().videoEffects.isEmpty)
+    }
+
+    func testTakeKeepsItsOwnEffects() throws {
+        let session = RecordingSession()
+        session.videoEffects = VideoEffects(look: .warm, greenScreen: true, personScale: 0.6, personOffsetX: 0.2)
+        let other = RecordingSession()
+        XCTAssertEqual(session.videoEffects.look, .warm)
+        XCTAssertEqual(session.videoEffects.personScale, 0.6, accuracy: 0.0001)
+        XCTAssertTrue(other.videoEffects.isEmpty)
+        let decoded = try JSONDecoder().decode(VideoEffects.self, from: JSONEncoder().encode(session.videoEffects))
+        XCTAssertEqual(decoded, session.videoEffects)
+    }
 }

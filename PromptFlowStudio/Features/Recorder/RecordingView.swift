@@ -13,13 +13,11 @@ struct RecordingView: View {
     @AppStorage("recordingFontSize") private var fontSize = 30.0
     @AppStorage("recordingScriptBackground") private var scriptBackground = 0.5
     @AppStorage("countdownSeconds") private var countdownSeconds = 3
-    @AppStorage("recordWithBackground") private var showsBackground = false
-    @AppStorage("greenScreen") private var greenScreen = false
-    @AppStorage("greenScreenBackground") private var greenScreenBackground = ""
-    @AppStorage("greenScreenPersonScale") private var personScale = 1.0
-    @AppStorage("greenScreenPersonX") private var personX = 0.0
-    @AppStorage("greenScreenPersonY") private var personY = 0.0
-    @AppStorage("greenScreenBackgroundZoom") private var backgroundZoom = 1.0
+    /// A background picked here is for this recording only; the next recording starts plain.
+    @State private var showsBackground = false
+    @State private var greenScreenBackground = ""
+    /// Where you sit in front of the background: smaller, standing on the bottom edge. Adjust it afterwards on the Captions screen.
+    private let personScale = 0.6
     @State private var backdropRestart = 0
     @State private var model: RecordingViewModel
     /// Separate from the full-screen prompter's engine, so the view underneath cannot also advance it.
@@ -49,6 +47,8 @@ struct RecordingView: View {
 
     /// Stores the take as soon as it exists, so leaving the review screen can never lose it.
     private func store(_ session: RecordingSession) {
+        // A take recorded with a background opens on the Captions screen with it; any other take opens plain.
+        if let backdrop { session.videoEffects = VideoEffects(greenScreen: true, background: backdrop, personScale: personScale) }
         context.insert(session)
         do { try context.save() } catch { saveError = error.localizedDescription }
         environment.router.selectedRecordingSessionID = session.id
@@ -126,7 +126,7 @@ struct RecordingView: View {
     private func startRecording() {
         recordsAfterCountdown = false
         // The take will be shown over this background on the Captions screen, with the video starting from the top as it does now.
-        if backdrop != nil { greenScreen = true; backdropRestart += 1 }
+        if backdrop != nil { backdropRestart += 1 }
         model.start(speed: engine.speed, position: scriptPosition)
     }
 
@@ -143,12 +143,11 @@ struct RecordingView: View {
             let size = geometry.size
             let scale = max(0.3, personScale)
             ZStack(alignment: .bottom) {
-                RecordingBackdropView(background: background, zoom: backgroundZoom, restartToken: backdropRestart)
+                RecordingBackdropView(background: background, zoom: 1, restartToken: backdropRestart)
                 CameraPreview(recorder: camera)
                     .frame(width: size.width * scale, height: size.height * scale)
                     .clipShape(RoundedRectangle(cornerRadius: scale < 0.98 ? 16 : 0, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(scale < 0.98 ? 0.5 : 0), lineWidth: 1))
-                    .offset(x: size.width * personX, y: -size.height * personY)
             }
             .frame(width: size.width, height: size.height)
         }

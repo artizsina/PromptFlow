@@ -129,7 +129,6 @@ struct VideoEffectsPicker: View {
 
     private func setBackground(_ background: GreenScreenBackground) {
         effects.background = background
-        GreenScreenBackgroundStore.clean(keeping: background)
     }
 
     private func loadPhoto(_ item: PhotosPickerItem) async {

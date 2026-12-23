@@ -34,13 +34,8 @@ struct CaptionWorkspaceView: View {
     @State private var showingFineTune = false
     @State private var showingSubtitleExport = false
     @AppStorage("captionSize") private var captionSize = 1.0
-    @AppStorage("videoLook") private var videoLook = VideoLook.none.rawValue
-    @AppStorage("greenScreen") private var greenScreen = false
-    @AppStorage("greenScreenBackground") private var greenScreenBackground = ""
-    @AppStorage("greenScreenPersonScale") private var personScale = 1.0
-    @AppStorage("greenScreenPersonX") private var personX = 0.0
-    @AppStorage("greenScreenPersonY") private var personY = 0.0
-    @AppStorage("greenScreenBackgroundZoom") private var backgroundZoom = 1.0
+    /// The open take's look and green screen, saved on the take itself.
+    @State private var effects = VideoEffects()
     @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
@@ -61,14 +56,10 @@ struct CaptionWorkspaceView: View {
         if effects.keysToGreen && style.textColor.isGreenish { style.textColor = .white }
         return style
     }
-    private var effects: VideoEffects {
-        VideoEffects(look: VideoLook(rawValue: videoLook) ?? .none, greenScreen: greenScreen, background: GreenScreenBackgroundStore.decode(greenScreenBackground),
-                     personScale: personScale, personOffsetX: personX, personOffsetY: personY, backgroundScale: backgroundZoom)
-    }
     private var effectsBinding: Binding<VideoEffects> {
         Binding(get: { effects }, set: { value in
-            videoLook = value.look.rawValue; greenScreen = value.greenScreen; greenScreenBackground = GreenScreenBackgroundStore.encode(value.background)
-            personScale = value.personScale; personX = value.personOffsetX; personY = value.personOffsetY; backgroundZoom = value.backgroundScale
+            effects = value
+            if let session, session.videoEffects != value { session.videoEffects = value; persist() }
         })
     }
     private var isVoiceTake: Bool { playback.url?.pathExtension.lowercased() == "m4a" }
@@ -83,8 +74,8 @@ struct CaptionWorkspaceView: View {
                 VStack(spacing: 10) {
                     if !sessions.isEmpty { takePicker }
                     if playback.url != nil {
-                        CaptionVideoStage(playback: playback, document: editing.document, preset: shownPreset, aspectRatio: videoAspect, maxHeight: min(520, geometry.size.height * (hasCaptions ? 0.45 : 0.55)))
-                            .frame(height: min(520, geometry.size.height * (hasCaptions ? 0.45 : 0.55)))
+                        CaptionVideoStage(playback: playback, document: editing.document, preset: shownPreset, aspectRatio: videoAspect, maxHeight: min(520, geometry.size.height * 0.45))
+                            .frame(height: min(520, geometry.size.height * 0.45))
                         CaptionPlaybackBar(playback: playback)
                     }
                     if playback.url != nil && hasCaptions && !isWorking {
@@ -237,9 +228,10 @@ struct CaptionWorkspaceView: View {
     }
 
     private func loadSession() {
-        guard let session else { editing.load(CaptionDocument()); playback.removeMedia(); return }
+        guard let session else { editing.load(CaptionDocument()); effects = VideoEffects(); playback.removeMedia(); return }
         editing.load(session.captionTrack?.document ?? CaptionDocument())
         selectedSegmentID = editing.document.orderedSegments.first?.id; selectedIDs = []
+        effects = session.videoEffects; tab = .captions
         if let url = session.videoURL {
             playback.load(ImportedMedia(url: url, duration: session.duration, hasAudio: true))
             Task { if let aspect = await Self.aspectRatio(of: url) { videoAspect = aspect } }
