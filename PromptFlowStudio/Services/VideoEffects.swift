@@ -1,3 +1,4 @@
+@preconcurrency import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
@@ -46,30 +47,102 @@ enum VideoLook: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// What goes behind the person when green screen is on.
+enum GreenScreenBackground: Equatable, Sendable {
+    case green
+    case image(URL)
+    case video(URL)
+}
+
 /// The look and green screen chosen for a take, applied the same way while it plays and when it is saved.
 struct VideoEffects: Equatable, Sendable {
     var look: VideoLook = .none
-    /// Keeps only the person and fills everything behind them with pure green, ready to key out in a video editor.
+    /// Keeps only the person, over pure green or over a photo or video of the user's choice.
     var greenScreen = false
+    var background: GreenScreenBackground = .green
+    /// The person's size, 1 = as filmed. They stay standing on the bottom edge as they shrink or grow.
+    var personScale = 1.0
+    /// Moves the person, as a share of the frame: x to the right, y up.
+    var personOffsetX = 0.0
+    var personOffsetY = 0.0
+    /// Zooms into the photo or video behind the person, 1 = it just fills the frame.
+    var backgroundScale = 1.0
+
     var isEmpty: Bool { look == .none && !greenScreen }
+    /// True when the result is meant to be keyed out in a video editor, so nothing else may be green.
+    var keysToGreen: Bool { greenScreen && background == .green }
 
     /// Pure chroma green, the color video editors key out by default.
     static let keyGreen = CIColor(red: 0, green: 177.0 / 255.0, blue: 64.0 / 255.0)
 
-    func apply(to image: CIImage, cutout: PersonCutout?) -> CIImage {
+    func apply(to image: CIImage, cutout: PersonCutout?, backdrop: Backdrop? = nil, time: Double = 0) -> CIImage {
         let extent = image.extent
-        var output = look.apply(to: image).cropped(to: extent)
-        if greenScreen {
-            let green = CIImage(color: Self.keyGreen).cropped(to: extent)
-            if let mask = cutout?.mask(for: image) {
-                let blend = CIFilter.blendWithMask()
-                blend.inputImage = output; blend.backgroundImage = green; blend.maskImage = mask
-                output = blend.outputImage?.cropped(to: extent) ?? green
-            } else {
-                output = green
-            }
+        let output = look.apply(to: image).cropped(to: extent)
+        guard greenScreen else { return output }
+        let behind = backdrop?.image(at: time).map { Self.fill($0, into: extent, zoom: backgroundScale) }
+            ?? CIImage(color: Self.keyGreen).cropped(to: extent)
+        guard let mask = cutout?.mask(for: image) else { return behind }
+        let person = output.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask])
+        return person.transformed(by: personTransform(in: extent)).composited(over: behind).cropped(to: extent)
+    }
+
+    func personTransform(in extent: CGRect) -> CGAffineTransform {
+        let scale = CGFloat(personScale)
+        return CGAffineTransform(translationX: -extent.midX, y: -extent.minY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: extent.midX + CGFloat(personOffsetX) * extent.width, y: extent.minY + CGFloat(personOffsetY) * extent.height))
+    }
+
+    /// Scales `image` to cover `extent` with no gaps, centered, then zooms in by `zoom`.
+    static func fill(_ image: CIImage, into extent: CGRect, zoom: Double) -> CIImage {
+        let source = image.extent
+        guard source.width > 0, source.height > 0 else { return image }
+        let scale = max(extent.width / source.width, extent.height / source.height) * CGFloat(max(1, zoom))
+        return image.transformed(by: CGAffineTransform(translationX: -source.midX, y: -source.midY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: extent.midX, y: extent.midY))).cropped(to: extent)
+    }
+}
+
+/// Supplies the photo, or the frames of the video, that go behind the person. A video loops if it is shorter than the take.
+final class Backdrop: @unchecked Sendable {
+    private let lock = NSLock()
+    private var still: CIImage?
+    private var generator: AVAssetImageGenerator?
+    private var duration: Double = 0
+    private var lastTime: Double = -1
+    private var lastFrame: CIImage?
+
+    init?(_ background: GreenScreenBackground) {
+        switch background {
+        case .green: return nil
+        case .image(let url):
+            guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
+            still = image
+        case .video(let url):
+            let asset = AVURLAsset(url: url)
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1920, height: 1920)
+            let tolerance = CMTime(value: 1, timescale: 30)
+            generator.requestedTimeToleranceBefore = tolerance
+            generator.requestedTimeToleranceAfter = tolerance
+            self.generator = generator
+            duration = asset.duration.seconds.isFinite ? asset.duration.seconds : 0
         }
-        return output
+    }
+
+    func image(at time: Double) -> CIImage? {
+        if let still { return still }
+        lock.lock(); defer { lock.unlock() }
+        guard let generator else { return nil }
+        let wrapped = duration > 0 ? time.truncatingRemainder(dividingBy: duration) : 0
+        let frameTime = (wrapped * 30).rounded() / 30
+        if frameTime == lastTime, let lastFrame { return lastFrame }
+        guard let frame = try? generator.copyCGImage(at: CMTime(seconds: frameTime, preferredTimescale: 600), actualTime: nil) else { return lastFrame }
+        lastTime = frameTime
+        lastFrame = CIImage(cgImage: frame)
+        return lastFrame
     }
 }
 

@@ -36,6 +36,11 @@ struct CaptionWorkspaceView: View {
     @AppStorage("captionSize") private var captionSize = 1.0
     @AppStorage("videoLook") private var videoLook = VideoLook.none.rawValue
     @AppStorage("greenScreen") private var greenScreen = false
+    @AppStorage("greenScreenBackground") private var greenScreenBackground = ""
+    @AppStorage("greenScreenPersonScale") private var personScale = 1.0
+    @AppStorage("greenScreenPersonX") private var personX = 0.0
+    @AppStorage("greenScreenPersonY") private var personY = 0.0
+    @AppStorage("greenScreenBackgroundZoom") private var backgroundZoom = 1.0
     @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
     #if os(iOS)
     @State private var photoItem: PhotosPickerItem?
@@ -52,11 +57,20 @@ struct CaptionWorkspaceView: View {
         var style = preset
         style.fontSize = preset.fontSize * captionSize
         // A green word would vanish with the background when the green is keyed out, so it turns yellow instead.
-        if greenScreen && style.highlightColor.isGreenish { style.highlightColor = .yellow }
-        if greenScreen && style.textColor.isGreenish { style.textColor = .white }
+        if effects.keysToGreen && style.highlightColor.isGreenish { style.highlightColor = .yellow }
+        if effects.keysToGreen && style.textColor.isGreenish { style.textColor = .white }
         return style
     }
-    private var effects: VideoEffects { VideoEffects(look: VideoLook(rawValue: videoLook) ?? .none, greenScreen: greenScreen) }
+    private var effects: VideoEffects {
+        VideoEffects(look: VideoLook(rawValue: videoLook) ?? .none, greenScreen: greenScreen, background: GreenScreenBackgroundStore.decode(greenScreenBackground),
+                     personScale: personScale, personOffsetX: personX, personOffsetY: personY, backgroundScale: backgroundZoom)
+    }
+    private var effectsBinding: Binding<VideoEffects> {
+        Binding(get: { effects }, set: { value in
+            videoLook = value.look.rawValue; greenScreen = value.greenScreen; greenScreenBackground = GreenScreenBackgroundStore.encode(value.background)
+            personScale = value.personScale; personX = value.personOffsetX; personY = value.personOffsetY; backgroundZoom = value.backgroundScale
+        })
+    }
     private var isVoiceTake: Bool { playback.url?.pathExtension.lowercased() == "m4a" }
 
     /// One column, top to bottom: pick a take, watch it with captions on it, make captions, pick a style, fix lines, save.
@@ -74,7 +88,7 @@ struct CaptionWorkspaceView: View {
                     if hasCaptions { captionSteps } else { makeCaptions }
                 }
             }
-            .padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
+            .padding(16).padding(.bottom, 90).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
     }
 
@@ -121,7 +135,7 @@ struct CaptionWorkspaceView: View {
         if !isVoiceTake {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Video").font(StudioType.sectionTitle)
-                VideoEffectsPicker(look: Binding(get: { VideoLook(rawValue: videoLook) ?? .none }, set: { videoLook = $0.rawValue }), greenScreen: $greenScreen)
+                VideoEffectsPicker(effects: effectsBinding)
             }
         }
         VStack(alignment: .leading, spacing: 8) {

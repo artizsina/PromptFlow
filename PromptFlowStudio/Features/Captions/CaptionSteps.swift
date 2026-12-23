@@ -60,35 +60,6 @@ struct CaptionStyleStrip: View {
     }
 }
 
-/// The color looks, as chips, and the green screen switch.
-struct VideoEffectsPicker: View {
-    @Binding var look: VideoLook
-    @Binding var greenScreen: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(VideoLook.allCases) { option in
-                        let selected = option == look
-                        Button { look = option } label: { Text(option.title).font(.subheadline.weight(selected ? .semibold : .regular)).padding(.horizontal, 14).padding(.vertical, 8) }
-                            .buttonStyle(.plain)
-                            .background(selected ? Color.accentColor : StudioTheme.panel, in: Capsule())
-                            .foregroundStyle(selected ? Color.white : Color.primary)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
-            }
-            Toggle(isOn: $greenScreen) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Green Screen")
-                    Text("Keeps only you and the captions on solid green, ready to drop over other footage in a video editor.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-}
-
 /// One slider that makes any style's captions smaller or bigger.
 struct CaptionSizeSlider: View {
     @Binding var size: Double

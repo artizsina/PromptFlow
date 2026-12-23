@@ -31,4 +31,23 @@ final class VideoEffectsTests: XCTestCase {
         XCTAssertFalse(CaptionColor.yellow.isGreenish)
         XCTAssertFalse(CaptionColor.white.isGreenish)
     }
+
+    func testBackgroundFillsTheFrame() {
+        let wide = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 160, height: 90))
+        XCTAssertEqual(VideoEffects.fill(wide, into: frame.extent, zoom: 1).extent, frame.extent)
+        XCTAssertEqual(VideoEffects.fill(wide, into: frame.extent, zoom: 2.5).extent, frame.extent)
+    }
+
+    func testSmallerPersonStaysOnTheBottomEdge() {
+        let effects = VideoEffects(greenScreen: true, personScale: 0.5, personOffsetX: 0.25)
+        let placed = frame.extent.applying(effects.personTransform(in: frame.extent))
+        XCTAssertEqual(placed.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(placed.width, 20, accuracy: 0.001)
+        XCTAssertEqual(placed.midX, 30, accuracy: 0.001)
+    }
+
+    func testPhotoBackgroundIsNotKeyedOut() {
+        XCTAssertTrue(VideoEffects(greenScreen: true).keysToGreen)
+        XCTAssertFalse(VideoEffects(greenScreen: true, background: .image(URL(fileURLWithPath: "/x.png"))).keysToGreen)
+    }
 }
