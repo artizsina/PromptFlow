@@ -51,7 +51,7 @@ struct RecordingBackdropView: View {
 }
 
 #if os(iOS)
-private struct LoopingPlayerView: UIViewRepresentable {
+struct LoopingPlayerView: UIViewRepresentable {
     let player: AVPlayer
     func makeUIView(context: Context) -> PlayerView { let view = PlayerView(); view.playerLayer.player = player; view.playerLayer.videoGravity = .resizeAspectFill; return view }
     func updateUIView(_ uiView: PlayerView, context: Context) { uiView.playerLayer.player = player }
@@ -61,7 +61,7 @@ private struct LoopingPlayerView: UIViewRepresentable {
     }
 }
 #else
-private struct LoopingPlayerView: NSViewRepresentable {
+struct LoopingPlayerView: NSViewRepresentable {
     let player: AVPlayer
     func makeNSView(context: Context) -> NSView { let view = NSView(); let layer = AVPlayerLayer(player: player); layer.videoGravity = .resizeAspectFill; view.layer = layer; view.wantsLayer = true; return view }
     func updateNSView(_ nsView: NSView, context: Context) { (nsView.layer as? AVPlayerLayer)?.player = player }

@@ -6,6 +6,8 @@ import Observation
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var isPlaying = false
+    /// Starts again from the beginning at the end, like a short video feed.
+    var loops = false
     /// The look and green screen shown while the video plays.
     private(set) var effects = VideoEffects()
     @ObservationIgnored private var cutout: PersonCutout?
@@ -22,7 +24,10 @@ import Observation
         // When the video reaches its end, show Play again instead of a Pause that does nothing.
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let itemID = (note.object as AnyObject?).map(ObjectIdentifier.init)
-            Task { @MainActor in if let self, let current = self.player.currentItem, itemID == ObjectIdentifier(current) { self.isPlaying = false } }
+            Task { @MainActor in
+                guard let self, let current = self.player.currentItem, itemID == ObjectIdentifier(current) else { return }
+                if self.loops { self.seek(to: 0); self.player.play() } else { self.isPlaying = false }
+            }
         }
     }
 
