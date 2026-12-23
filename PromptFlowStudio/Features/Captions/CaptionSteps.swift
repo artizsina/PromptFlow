@@ -7,12 +7,14 @@ struct CaptionVideoStage: View {
     let document: CaptionDocument
     let preset: CaptionPreset
     let aspectRatio: CGFloat
+    var maxHeight: CGFloat = 520
 
     var body: some View {
         // A clear box in the video's own shape, at most 520 points tall, holds the player, so captions sit on the picture rather than on black bars.
         Color.clear
             .aspectRatio(aspectRatio, contentMode: .fit)
-            .frame(maxWidth: 520 * aspectRatio)
+            .frame(maxWidth: maxHeight * aspectRatio, maxHeight: maxHeight)
+            .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 VideoPlayer(player: playback.player) {
                     GeometryReader { geometry in
@@ -104,6 +106,7 @@ struct CaptionedVideoBar: View {
     let videoURL: URL
     let document: CaptionDocument
     let preset: CaptionPreset
+    var effects = VideoEffects()
     @State private var phase: Phase = .idle
 
     var body: some View {
@@ -127,13 +130,14 @@ struct CaptionedVideoBar: View {
         // Any change to the captions or style means the copy must be made again.
         .onChange(of: document) { reset() }
         .onChange(of: preset) { reset() }
+        .onChange(of: effects) { reset() }
     }
 
     private func reset() { if case let .ready(url) = phase { try? FileManager.default.removeItem(at: url) }; if case .rendering = phase { return }; phase = .idle }
     private func render() {
         phase = .rendering
         Task {
-            do { phase = .ready(try await CaptionBurnInService().export(videoURL: videoURL, document: document, preset: preset)) }
+            do { phase = .ready(try await CaptionBurnInService().export(videoURL: videoURL, document: document, preset: preset, effects: effects)) }
             catch { phase = .failed(error.localizedDescription) }
         }
     }

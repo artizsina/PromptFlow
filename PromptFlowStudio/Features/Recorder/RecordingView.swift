@@ -13,6 +13,12 @@ struct RecordingView: View {
     @AppStorage("recordingFontSize") private var fontSize = 30.0
     @AppStorage("recordingScriptBackground") private var scriptBackground = 0.5
     @AppStorage("countdownSeconds") private var countdownSeconds = 3
+    /// A background picked here is for this recording only; the next recording starts plain.
+    @State private var showsBackground = false
+    @State private var greenScreenBackground = ""
+    /// Where you sit in front of the background: smaller, standing on the bottom edge. Adjust it afterwards on the Captions screen.
+    private let personScale = 0.6
+    @State private var backdropRestart = 0
     @State private var model: RecordingViewModel
     /// Separate from the full-screen prompter's engine, so the view underneath cannot also advance it.
     @State private var engine = TeleprompterEngine()
@@ -41,6 +47,8 @@ struct RecordingView: View {
 
     /// Stores the take as soon as it exists, so leaving the review screen can never lose it.
     private func store(_ session: RecordingSession) {
+        // A take recorded with a background opens on the Captions screen with it; any other take opens plain.
+        if let backdrop { session.videoEffects = VideoEffects(greenScreen: true, background: backdrop, personScale: personScale) }
         context.insert(session)
         do { try context.save() } catch { saveError = error.localizedDescription }
         environment.router.selectedRecordingSessionID = session.id
@@ -49,7 +57,7 @@ struct RecordingView: View {
     private var recorder: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
+                ScriptOverlay(script: script, fontSize: fontSize, backgroundOpacity: scriptBackground, engine: engine, follower: model.follower) { model.tracker.record(.manualScroll, position: scriptPosition, speed: engine.speed) }
                     .frame(maxWidth: 560)
                     .frame(height: geometry.size.height * (verticalSizeClass == .compact ? 0.5 : (model.mode == .voice ? 0.55 : 0.4)))
                     .padding(.horizontal, 12)
@@ -59,7 +67,10 @@ struct RecordingView: View {
             }.frame(maxWidth: .infinity)
         }
         .background {
-            if let camera = model.camera { CameraPreview(recorder: camera).background(.black).ignoresSafeArea() }
+            if let camera = model.camera {
+                if let backdrop { backdropScene(camera: camera, background: backdrop) }
+                else { CameraPreview(recorder: camera).background(.black).ignoresSafeArea() }
+            }
             else { LinearGradient(colors: [Color(white: 0.1), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         }
         .overlay { if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 110, weight: .bold)).foregroundStyle(.white).shadow(radius: 8).accessibilityLabel("Starting in \(value)") } }
@@ -77,6 +88,7 @@ struct RecordingView: View {
             if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning) }
             HStack { Image(systemName: "hare").accessibilityHidden(true); Slider(value: $speed, in: 10...120).accessibilityLabel("Scroll speed"); Image(systemName: "textformat.size").accessibilityHidden(true); Slider(value: $fontSize, in: 20...60).accessibilityLabel("Text size") }
             HStack { Image(systemName: "square.on.square.dashed").accessibilityHidden(true); Slider(value: $scriptBackground, in: 0...1).accessibilityLabel("Script background").accessibilityValue("\(Int((scriptBackground * 100).rounded())) percent dark"); Image(systemName: "square.fill").accessibilityHidden(true) }
+            if model.camera != nil { RecordingBackdropPicker(background: $greenScreenBackground, showsBackground: $showsBackground).disabled(isRecording || recordsAfterCountdown) }
             HStack {
                 StudioIconButton(systemImage: "xmark", label: "Close recorder") { dismiss() }.disabled(isRecording).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -111,7 +123,36 @@ struct RecordingView: View {
         if case .countingDown = engine.state { recordsAfterCountdown = true } else { startRecording() }
     }
 
-    private func startRecording() { recordsAfterCountdown = false; model.start(speed: engine.speed, position: scriptPosition) }
+    private func startRecording() {
+        recordsAfterCountdown = false
+        // The take will be shown over this background on the Captions screen, with the video starting from the top as it does now.
+        if backdrop != nil { backdropRestart += 1 }
+        model.start(speed: engine.speed, position: scriptPosition)
+    }
+
+    /// The photo or video to show behind you, if one is chosen and switched on.
+    private var backdrop: GreenScreenBackground? {
+        guard showsBackground, model.camera != nil else { return nil }
+        let background = GreenScreenBackgroundStore.decode(greenScreenBackground)
+        return background == .green ? nil : background
+    }
+
+    /// The background fills the screen and the camera sits in a window where you'll be placed in the finished video.
+    private func backdropScene(camera: CameraRecorderService, background: GreenScreenBackground) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let scale = max(0.3, personScale)
+            ZStack(alignment: .bottom) {
+                RecordingBackdropView(background: background, zoom: 1, restartToken: backdropRestart)
+                CameraPreview(recorder: camera)
+                    .frame(width: size.width * scale, height: size.height * scale)
+                    .clipShape(RoundedRectangle(cornerRadius: scale < 0.98 ? 16 : 0, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(scale < 0.98 ? 0.5 : 0), lineWidth: 1))
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .ignoresSafeArea()
+    }
 
     private func stateChanged(to state: TeleprompterState) {
         switch state {
@@ -163,13 +204,28 @@ private struct ScriptOverlay: View {
     /// How dark the panel behind the script is: 0 shows the camera clearly through it, 1 is solid black.
     let backgroundOpacity: Double
     let engine: TeleprompterEngine
+    let follower: LiveWordFollower
     let onManualScroll: () -> Void
     @State private var dragStart: Double?
+
+    /// Words already said are dimmed and the next word to say is lit, once recording is listening.
+    private var highlighted: AttributedString {
+        var text = AttributedString(script)
+        let count = follower.spokenCount
+        guard follower.isListening || count > 0 else { return text }
+        for (index, word) in follower.words.enumerated() {
+            guard let range = Range(word.range, in: text) else { continue }
+            if index < count { text[range].foregroundColor = .white.opacity(0.45) }
+            else if index == count && follower.isListening { text[range].foregroundColor = .black; text[range].backgroundColor = .yellow }
+            else { break }
+        }
+        return text
+    }
 
     var body: some View {
         TimelineView(.animation(paused: engine.state != .playing)) { timeline in
             Color.clear.overlay(alignment: .top) {
-                Text(script.isEmpty ? "This script is empty." : script)
+                Text(script.isEmpty ? AttributedString("This script is empty.") : highlighted)
                     .font(.system(size: fontSize, weight: .semibold)).lineSpacing(fontSize * 0.25).multilineTextAlignment(.center).foregroundStyle(.white)
                     // Keeps the words readable over a bright room when the panel is see-through.
                     .shadow(color: .black.opacity(0.9 * (1 - backgroundOpacity)), radius: 3)
@@ -192,6 +248,14 @@ private struct ScriptOverlay: View {
 }
 
 extension View {
+    /// The same, presented for an item such as the recording mode.
+    @ViewBuilder func recorderCover<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+        #if os(iOS)
+        fullScreenCover(item: item, content: content)
+        #else
+        sheet(item: item, content: content)
+        #endif
+    }
     /// Full screen on iPhone and iPad so the script can sit next to the camera; a sheet on Mac.
     @ViewBuilder func recorderCover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(iOS)

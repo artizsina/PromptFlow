@@ -12,6 +12,8 @@ struct CaptionColor: Codable, Equatable, Sendable {
     static let white = CaptionColor(red: 1, green: 1, blue: 1)
     static let black = CaptionColor(red: 0, green: 0, blue: 0)
     static let yellow = CaptionColor(red: 1, green: 0.82, blue: 0.15)
+    /// Close enough to chroma green that a green-screen key would remove it.
+    var isGreenish: Bool { green > 0.5 && green > red * 1.4 && green > blue * 1.3 }
 }
 
 enum CaptionFontWeight: String, Codable, CaseIterable, Identifiable, Sendable { case regular, medium, semibold, bold, heavy; var id: Self { self } }

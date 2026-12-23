@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Observation
 
 @MainActor @Observable final class MediaPlaybackController {
@@ -6,6 +6,11 @@ import Observation
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var isPlaying = false
+    /// The look and green screen shown while the video plays.
+    private(set) var effects = VideoEffects()
+    @ObservationIgnored private var cutout: PersonCutout?
+    @ObservationIgnored private var backdrop: Backdrop?
+    @ObservationIgnored private var backdropClips: [BackgroundClip] = []
     let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -24,6 +29,31 @@ import Observation
     func load(_ media: ImportedMedia) {
         url = media.url; duration = media.duration; currentTime = 0; isPlaying = false
         player.replaceCurrentItem(with: AVPlayerItem(url: media.url))
+        if !effects.isEmpty { applyEffects() }
+    }
+
+    func setEffects(_ effects: VideoEffects) {
+        guard effects != self.effects else { return }
+        self.effects = effects
+        applyEffects()
+    }
+
+    /// Runs the look and green screen on every frame as it plays, so the screen shows what will be saved.
+    private func applyEffects() {
+        guard let item = player.currentItem else { return }
+        let effects = effects
+        guard !effects.isEmpty else { item.videoComposition = nil; return }
+        if effects.greenScreen, cutout == nil { cutout = PersonCutout(accurate: false) }
+        if effects.clips != backdropClips { backdropClips = effects.clips; backdrop = effects.greenScreen ? Backdrop(effects.clips) : nil }
+        if !effects.greenScreen { backdrop = nil; backdropClips = [] }
+        let cutout = effects.greenScreen ? cutout : nil, backdrop = backdrop
+        Task {
+            guard let composition = try? await AVMutableVideoComposition.videoComposition(with: item.asset, applyingCIFiltersWithHandler: { request in
+                request.finish(with: effects.apply(to: request.sourceImage, cutout: cutout, backdrop: backdrop, time: request.compositionTime.seconds), context: nil)
+            }) else { return }
+            // A newer choice or another take may have arrived while this one was being built.
+            if self.effects == effects, self.player.currentItem === item { item.videoComposition = composition }
+        }
     }
     func togglePlayback() { isPlaying ? pause() : play() }
     func play() { guard player.currentItem != nil else { return }; if duration > 0, currentTime >= duration - 0.05 { seek(to: 0) }; player.play(); isPlaying = true }
