@@ -72,4 +72,12 @@ final class CaptionTests: XCTestCase {
         let times = CaptionRenderer.wordTimes(segment: segment, count: 2)
         XCTAssertEqual(times.first?.start ?? 0, 2, accuracy: 0.001); XCTAssertEqual(times.first?.end ?? 0, 3, accuracy: 0.001); XCTAssertEqual(times.last?.end ?? 0, 4, accuracy: 0.001)
     }
+
+    func testATakeGetsCaptionsFromItsScriptRightAway() throws {
+        let take = RecordingSession(duration: 6, scriptSnapshot: "Hi, I'm so glad you're here. Today I want to show you something.")
+        let track = try XCTUnwrap(TakeCaptionMaker.captions(for: take))
+        XCTAssertFalse(track.document.segments.isEmpty)
+        XCTAssertEqual(track.videoID, take.id)
+        XCTAssertNil(TakeCaptionMaker.captions(for: RecordingSession(duration: 6, scriptSnapshot: "  ")), "no script, no captions")
+    }
 }

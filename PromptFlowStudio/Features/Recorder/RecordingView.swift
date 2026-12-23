@@ -34,7 +34,8 @@ struct RecordingView: View {
     var body: some View {
         Group {
             if let session = model.completedSession, let url = session.videoURL {
-                RecordedTakeView(url: url, isVoice: model.mode == .voice, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() })
+                if model.mode == .voice { RecordedTakeView(url: url, isVoice: true, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() }) }
+                else { TakeReviewView(session: session, url: url, done: { dismiss() }, editCaptions: { environment.router.destination = .captions; dismiss() }) }
             } else { recorder }
         }
         .onChange(of: model.completedSession?.id, initial: true) { if let session = model.completedSession { store(session) } }
@@ -49,6 +50,8 @@ struct RecordingView: View {
     private func store(_ session: RecordingSession) {
         // A take recorded with a background opens on the Captions screen with it; any other take opens plain.
         if let backdrop { session.videoEffects = VideoEffects(greenScreen: true, background: backdrop, personScale: personScale) }
+        // Captions are there straight away, made from the script and timed to your voice.
+        if session.captionTrack == nil, let track = TakeCaptionMaker.captions(for: session) { session.captionTrack = track; session.captionSource = track.source }
         context.insert(session)
         do { try context.save() } catch { saveError = error.localizedDescription }
         environment.router.selectedRecordingSessionID = session.id

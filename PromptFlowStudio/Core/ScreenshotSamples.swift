@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import SwiftData
+import SwiftUI
 
 /// Sample content for App Store screenshots. Debug builds only: set the ScreenshotSamples default
 /// (or launch with -ScreenshotSamples YES), and optionally ScreenshotVideo to a video path for a take to caption.
@@ -33,6 +34,8 @@ enum ScreenshotSamples {
                 let take = RecordingSession(projectID: launch.id, scriptID: script.id, videoReference: path, duration: duration, scriptSnapshot: script.body)
                 let timed = ScriptCaptionTimingService().makeCaptions(script: script.body, duration: duration, events: [])
                 if !UserDefaults.standard.bool(forKey: "ScreenshotNoCaptions") { take.captionTrack = CaptionTrack(source: .prompterScript, document: CaptionSegmentationService().segment(document: timed, settings: CaptionSegmentationSettings(), source: .prompterScript)) }
+                // As after a real recording, when the sample starts without captions.
+                if take.captionTrack == nil, UserDefaults.standard.bool(forKey: "ScreenshotTakeReview") { take.captionTrack = TakeCaptionMaker.captions(for: take) }
                 context.insert(take)
             }
         }
@@ -46,5 +49,20 @@ enum ScreenshotSamples {
     That is why we made PromptFlow. Your script scrolls right under the camera, at your pace, while you record.
     When you are done, your captions are already timed to what you said.
     """
+}
+
+/// Opens the screen shown after a recording on the sample take, for screenshots: launch with -ScreenshotTakeReview YES.
+struct ScreenshotTakeReview: ViewModifier {
+    @Query(sort: \RecordingSession.createdAt, order: .reverse) private var sessions: [RecordingSession]
+    @State private var showing = UserDefaults.standard.bool(forKey: "ScreenshotTakeReview")
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.fullScreenCover(isPresented: Binding(get: { showing && sessions.first?.videoURL != nil }, set: { showing = $0 })) {
+            if let take = sessions.first, let url = take.videoURL { TakeReviewView(session: take, url: url, done: { showing = false }, editCaptions: { showing = false }).environment(\.colorScheme, .dark) }
+        }
+        #else
+        content
+        #endif
+    }
 }
 #endif
