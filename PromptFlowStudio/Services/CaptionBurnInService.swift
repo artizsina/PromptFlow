@@ -23,7 +23,8 @@ struct CaptionBurnInService: Sendable {
     /// One caption moment: a transparent frame-sized picture with the caption already in place.
     private struct Card: Sendable { let start: Double; let end: Double; let png: Data }
 
-    func export(videoURL: URL, document: CaptionDocument, preset: CaptionPreset, effects: VideoEffects = VideoEffects()) async throws -> URL {
+    /// With `watermark`, the "Made with SelfiePrompt" mark is drawn on every frame, as free users' videos carry it.
+    func export(videoURL: URL, document: CaptionDocument, preset: CaptionPreset, effects: VideoEffects = VideoEffects(), watermark: Bool = false) async throws -> URL {
         let asset = AVURLAsset(url: videoURL)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptionBurnInError.noVideoTrack }
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
@@ -32,6 +33,7 @@ struct CaptionBurnInService: Sendable {
         let cards = await Self.cards(for: document, preset: preset, frame: size)
         // Kept as compressed pictures so long takes do not fill memory; each frame decodes only the one it needs.
         let images = cards.map { (start: $0.start, end: $0.end, image: CIImage(data: $0.png)) }
+        let mark = watermark ? await Self.watermarkPicture(frame: size).flatMap { CIImage(data: $0) } : nil
 
         let cutout = effects.greenScreen ? PersonCutout(accurate: true) : nil
         let backdrop = effects.greenScreen ? Backdrop(effects.clips) : nil
@@ -41,6 +43,9 @@ struct CaptionBurnInService: Sendable {
             if let card = images.first(where: { $0.start <= time && time < $0.end }), let image = card.image {
                 let fitted = image.transformed(by: CGAffineTransform(scaleX: output.extent.width / image.extent.width, y: output.extent.height / image.extent.height))
                 output = fitted.composited(over: output)
+            }
+            if let mark {
+                output = mark.transformed(by: CGAffineTransform(scaleX: output.extent.width / mark.extent.width, y: output.extent.height / mark.extent.height)).composited(over: output)
             }
             request.finish(with: output.cropped(to: request.sourceImage.extent), context: nil)
         }
@@ -85,8 +90,13 @@ struct CaptionBurnInService: Sendable {
     }
 
     @MainActor private static func picture(document: CaptionDocument, preset: CaptionPreset, time: Double, frame: CGSize) -> Data? {
-        let view = CaptionPreviewView(document: document, preset: preset, playhead: time, overVideo: true, scale: frame.width / referenceWidth)
-            .frame(width: frame.width, height: frame.height)
+        png(of: CaptionPreviewView(document: document, preset: preset, playhead: time, overVideo: true, scale: frame.width / referenceWidth).frame(width: frame.width, height: frame.height))
+    }
+
+    /// The watermark in its corner of a transparent frame-sized picture.
+    @MainActor private static func watermarkPicture(frame: CGSize) -> Data? { png(of: Watermark.placed(in: frame)) }
+
+    @MainActor private static func png(of view: some View) -> Data? {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 1
         renderer.isOpaque = false
