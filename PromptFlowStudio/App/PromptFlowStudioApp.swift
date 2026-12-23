@@ -21,7 +21,13 @@ import SwiftUI
     }
 
     @SceneBuilder private var mainWindow: some Scene {
-        WindowGroup { RootView().environment(environment) }
+        WindowGroup {
+            #if DEBUG
+            RootView().environment(environment).modifier(ScreenshotTakeReview())
+            #else
+            RootView().environment(environment)
+            #endif
+        }
             .modelContainer(container)
             .commands { StudioCommands(environment: environment) }
         #if os(macOS)
