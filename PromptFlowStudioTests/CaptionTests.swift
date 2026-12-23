@@ -80,4 +80,37 @@ final class CaptionTests: XCTestCase {
         XCTAssertEqual(track.videoID, take.id)
         XCTAssertNil(TakeCaptionMaker.captions(for: RecordingSession(duration: 6, scriptSnapshot: "  ")), "no script, no captions")
     }
+
+    private let longScript = "I'm so lucky to have Sina as my husband.\nHe's hardworking, kind and funny.\nHe makes every day better for all of us at home."
+
+    func testAShortTakeKeepsOnlyTheWordsThatWereSaid() {
+        let spoken = [TimedCaptionWord(startTime: 0.3, endTime: 0.6, text: "I'm", order: 0), TimedCaptionWord(startTime: 0.6, endTime: 0.9, text: "so", order: 1), TimedCaptionWord(startTime: 0.9, endTime: 1.4, text: "lucky", order: 2)]
+        let made = TakeCaptionMaker.scriptCaptions(script: longScript, duration: 2, events: [], spoken: spoken, settings: CaptionSegmentationSettings())
+        XCTAssertTrue(made.aligned)
+        let text = made.document.orderedSegments.map(\.text).joined(separator: " ")
+        XCTAssertEqual(text, "I'm so lucky", "the rest of the script was not said, so it is not captioned")
+        XCTAssertEqual(made.document.orderedSegments.first?.startTime ?? 0, 0.3, accuracy: 0.01)
+    }
+
+    func testWithoutHeardWordsAShortTakeGetsOnlyWhatFits() {
+        let made = TakeCaptionMaker.scriptCaptions(script: longScript, duration: 2, events: [], spoken: [], settings: CaptionSegmentationSettings())
+        let words = made.document.orderedSegments.flatMap { $0.text.split(separator: " ") }
+        XCTAssertEqual(words.count, 5, "two seconds at a normal pace")
+        XCTAssertEqual(words.first, "I'm")
+        // A script that fits the take is kept whole.
+        let whole = TakeCaptionMaker.scriptCaptions(script: longScript, duration: 30, events: [], spoken: [], settings: CaptionSegmentationSettings())
+        XCTAssertEqual(whole.document.orderedSegments.flatMap { $0.text.split(separator: " ") }.count, longScript.split(whereSeparator: \.isWhitespace).count)
+    }
+
+    func testLinesWithNoHeardWordsSitBetweenTheLinesAroundThem() throws {
+        let script = "one two three\nfour five six\nseven eight nine"
+        let spoken = [TimedCaptionWord(startTime: 0, endTime: 0.5, text: "one", order: 0), TimedCaptionWord(startTime: 4, endTime: 4.5, text: "seven", order: 1)]
+        let timed = ScriptCaptionTimingService().makeCaptions(script: script, duration: 10, events: [])
+        let aligned = ScriptAlignmentService().align(scriptDocument: timed, recognizedWords: spoken).document
+        let said = try XCTUnwrap(TakeCaptionMaker.keepingSaidWords(of: aligned, duration: 10))
+        let lines = said.orderedSegments
+        XCTAssertEqual(lines.map(\.text), ["one two three", "four five six", "seven"])
+        XCTAssertEqual(lines[1].startTime, lines[0].endTime, accuracy: 0.01)
+        XCTAssertEqual(lines[1].endTime, lines[2].startTime, accuracy: 0.01)
+    }
 }

@@ -10,7 +10,9 @@ enum StudioDestination: String, CaseIterable, Identifiable {
 }
 
 @MainActor @Observable final class AppRouter {
-    var destination: StudioDestination = .library
+    var destination: StudioDestination = .library { didSet { if oldValue != destination { previousDestination = oldValue } } }
+    /// Where Back on a full-screen page such as the caption editor returns to.
+    private(set) var previousDestination: StudioDestination = .library
     var selectedProjectID: UUID?
     var selectedRecordingSessionID: UUID?
     var isInspectorPresented = false

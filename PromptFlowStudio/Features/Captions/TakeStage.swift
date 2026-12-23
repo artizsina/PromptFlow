@@ -9,6 +9,8 @@ struct TakeStage<Leading: View, Trailing: View>: View {
     let preset: CaptionPreset
     let aspect: CGFloat
     var isVoice = false
+    /// Called when the caption on the video is tapped; without it a tap anywhere plays or pauses.
+    var onCaptionTap: (() -> Void)? = nil
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
 
@@ -20,7 +22,7 @@ struct TakeStage<Leading: View, Trailing: View>: View {
                     ZStack {
                         LoopingPlayerView(player: playback.player)
                         if isVoice { Image(systemName: "waveform").font(.system(size: 64, weight: .light)).foregroundStyle(.white.opacity(0.35)) }
-                        CaptionPreviewView(document: document, preset: preset, playhead: playback.currentTime, overVideo: true, scale: geometry.size.width / CaptionBurnInService.referenceWidth)
+                        CaptionPreviewView(document: document, preset: preset, playhead: playback.currentTime, overVideo: true, scale: geometry.size.width / CaptionBurnInService.referenceWidth, onTap: onCaptionTap)
                     }
                     .background(Color(white: 0.08))
                 }
@@ -43,9 +45,42 @@ struct SaveVideoButton: View {
     let document: CaptionDocument
     let preset: CaptionPreset
     let effects: VideoEffects
+    /// A small "Save" capsule for a top bar; a problem shows in an alert instead of under the button.
+    var compact = false
     @State private var state: SaveState = .ready
 
     var body: some View {
+        if compact { compactButton } else { fullButton }
+    }
+
+    private var compactButton: some View {
+        Button(action: save) {
+            HStack(spacing: 6) {
+                if case .working = state { ProgressView().tint(.black).controlSize(.small) } else if state == .saved { Image(systemName: "checkmark") }
+                Text(compactTitle)
+            }
+            .font(.subheadline.weight(.bold)).padding(.horizontal, 16).frame(minWidth: 72, minHeight: 36)
+        }
+        .buttonStyle(.plain).foregroundStyle(.black).background(.white, in: Capsule())
+        .disabled(isBusy || state == .saved)
+        .accessibilityLabel(title)
+        .alert("The video could not be saved", isPresented: Binding(get: { if case .failed = state { true } else { false } }, set: { if !$0 { state = .ready } })) {
+            Button("OK", role: .cancel) { state = .ready }
+        } message: { if case let .failed(message) = state { Text(message) } }
+        .onChange(of: document) { reset() }
+        .onChange(of: preset) { reset() }
+        .onChange(of: effects) { reset() }
+    }
+
+    private var compactTitle: String {
+        switch state {
+        case .ready, .failed: "Save"
+        case .working: "Saving"
+        case .saved: "Saved"
+        }
+    }
+
+    private var fullButton: some View {
         VStack(spacing: 6) {
             Button(action: save) {
                 HStack(spacing: 8) {

@@ -8,6 +8,8 @@ struct CaptionPreviewView: View {
     var overVideo = false
     /// Caption sizes are set for a 390-point-wide frame; this scales them to the frame actually shown.
     var scale: Double = 1
+    /// When set, tapping the caption drawn over the video calls this, and taps elsewhere pass through.
+    var onTap: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let renderer = CaptionRenderer()
 
@@ -15,9 +17,14 @@ struct CaptionPreviewView: View {
         let state = renderer.render(document: document, at: playhead, preset: preset)
         if overVideo {
             if !state.lines.isEmpty {
-                caption(state).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewAlignment)
+                caption(state)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTap?() }
+                    .accessibilityAddTraits(onTap == nil ? [] : .isButton)
+                    .accessibilityHint(onTap == nil ? "" : "Edit this caption")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewAlignment)
                     .padding(.horizontal, 12 * scale).padding(.vertical, (preset.screenPosition == .lowerThird ? 60 : 20) * scale)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(onTap != nil)
             }
         } else { card(state) }
     }
