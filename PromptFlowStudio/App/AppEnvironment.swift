@@ -23,4 +23,5 @@ enum StudioDestination: String, CaseIterable, Identifiable {
     let router = AppRouter()
     let teleprompter = TeleprompterEngine()
     let prompterPlaybackTracker = PrompterPlaybackTracker()
+    let premium = PremiumStore()
 }

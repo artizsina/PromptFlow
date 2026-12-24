@@ -23,6 +23,7 @@ struct TakeStage<Leading: View, Trailing: View>: View {
                         LoopingPlayerView(player: playback.player)
                         if isVoice { Image(systemName: "waveform").font(.system(size: 64, weight: .light)).foregroundStyle(.white.opacity(0.35)) }
                         CaptionPreviewView(document: document, preset: preset, playhead: playback.currentTime, overVideo: true, scale: geometry.size.width / CaptionBurnInService.referenceWidth, onTap: onCaptionTap)
+                        if !isVoice { WatermarkBadge(size: geometry.size) }
                     }
                     .background(Color(white: 0.08))
                 }
@@ -32,9 +33,28 @@ struct TakeStage<Leading: View, Trailing: View>: View {
             .onTapGesture { playback.togglePlayback() }
             .overlay { if !playback.isPlaying { Image(systemName: "play.fill").font(.system(size: 46)).foregroundStyle(.white.opacity(0.9)).shadow(radius: 8).allowsHitTesting(false) } }
             .overlay(alignment: .topLeading) { leading.padding(12) }
-            .overlay(alignment: .topTrailing) { trailing.padding(12) }
+            .overlay(alignment: .bottomTrailing) { trailing.padding(12) }
             .frame(maxWidth: .infinity)
             .accessibilityAction(named: playback.isPlaying ? "Pause" : "Play") { playback.togglePlayback() }
+    }
+}
+
+/// The watermark on the preview, where it will be in the saved video, for free users. Tap it to see Premium.
+private struct WatermarkBadge: View {
+    let size: CGSize
+    @Environment(AppEnvironment.self) private var environment
+    @State private var showingPremium = false
+    var body: some View {
+        if !environment.premium.isPremium {
+            let scale = size.width / CaptionBurnInService.referenceWidth
+            Button { showingPremium = true } label: { Watermark(scale: scale) }
+                .buttonStyle(.plain)
+                .padding(.bottom, 14 * scale).padding(.trailing, 12 * scale)
+                .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+                .accessibilityLabel("Made with SelfiePrompt watermark")
+                .accessibilityHint("Shows Premium, which removes it")
+                .sheet(isPresented: $showingPremium) { PremiumView() }
+        }
     }
 }
 
@@ -47,6 +67,7 @@ struct SaveVideoButton: View {
     let effects: VideoEffects
     /// A small "Save" capsule for a top bar; a problem shows in an alert instead of under the button.
     var compact = false
+    @Environment(AppEnvironment.self) private var environment
     @State private var state: SaveState = .ready
 
     var body: some View {
@@ -110,13 +131,14 @@ struct SaveVideoButton: View {
 
     private func save() {
         let hasCaptions = !document.segments.isEmpty
+        let watermark = !environment.premium.isPremium
         Task {
             do {
                 var file = url
                 var made: URL?
-                if hasCaptions || !effects.isEmpty {
+                if hasCaptions || !effects.isEmpty || watermark {
                     state = .working(hasCaptions ? "Adding captions…" : "Preparing…")
-                    file = try await CaptionBurnInService().export(videoURL: url, document: document, preset: preset, effects: effects)
+                    file = try await CaptionBurnInService().export(videoURL: url, document: document, preset: preset, effects: effects, watermark: watermark)
                     made = file
                 }
                 state = .working("Saving…")
