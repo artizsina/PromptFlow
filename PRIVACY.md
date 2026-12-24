@@ -35,9 +35,9 @@ These are stored in the app's own storage on your device. They are included in y
 
 SelfiePrompt only sends audio to Apple when you start Auto Caption or Auto-Sync yourself.
 
-## Premium purchase
+## Premium subscription
 
-SelfiePrompt is free. Saved videos carry a small "Made with SelfiePrompt" mark unless you buy Premium, a one-time in-app purchase. The App Store handles the payment under Apple's privacy policy. The app only asks Apple whether your Apple Account owns Premium, and the developer receives no payment or account details from it.
+SelfiePrompt is free. Saved videos carry a small "Made with SelfiePrompt" mark unless you subscribe to Premium, monthly or yearly. The App Store handles the payment and renewals under Apple's privacy policy, and you can cancel in your Apple Account settings. The app only asks Apple whether your Apple Account has an active subscription, and the developer receives no payment or account details from it.
 
 ## Sharing
 
