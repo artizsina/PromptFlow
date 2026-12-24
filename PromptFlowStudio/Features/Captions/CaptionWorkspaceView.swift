@@ -416,7 +416,8 @@ struct CaptionWorkspaceView: View {
             session.videoReference = trimmed.path
             session.duration = plan.keptDuration
             saveTrack(source: source)
-            try? FileManager.default.removeItem(at: url)
+            // Only the app's own copy of the take is removed, never a file kept anywhere else.
+            if url.standardizedFileURL.path.hasPrefix(URL.applicationSupportDirectory.appending(path: "PromptFlowStudio/Media").standardizedFileURL.path) { try? FileManager.default.removeItem(at: url) }
             playback.load(ImportedMedia(url: trimmed, duration: session.duration, hasAudio: true))
             cutPlan = nil; cutFrom = nil
         } catch { errorMessage = error.localizedDescription }
