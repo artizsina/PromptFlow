@@ -1,10 +1,16 @@
 import Foundation
 import Observation
+#if PREMIUM
 import StoreKit
+
+// Premium is built only when the PREMIUM build setting is on (Swift Active Compilation Conditions).
+// Version 1.0 launches free without it: the purchase code below is left out of the app entirely,
+// and every saved video carries the watermark. Add PREMIUM to bring Premium back in an update.
 
 /// SelfiePrompt Premium: an auto-renewing subscription, monthly or yearly, that removes the watermark from saved videos.
 /// The App Store handles the payment and renewals; the app only asks StoreKit whether this Apple Account has an active subscription.
 @MainActor @Observable final class PremiumStore {
+    static let isOffered = true
     static let monthlyID = "com.promptflowstudio.app.premium.monthly"
     static let yearlyID = "com.promptflowstudio.app.premium.yearly"
     static let productIDs = [yearlyID, monthlyID]
@@ -102,3 +108,13 @@ extension Product {
         return period.value == 1 ? unit : "\(period.value) \(unit)s"
     }
 }
+
+#else
+
+/// Version 1.0 has no purchases: Premium is left out of the build, so nobody is Premium and every saved video carries the watermark.
+@MainActor @Observable final class PremiumStore {
+    static let isOffered = false
+    let isPremium = false
+}
+
+#endif
