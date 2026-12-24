@@ -49,3 +49,16 @@ final class WatermarkTests: XCTestCase {
         XCTAssertLessThan(plainCorner, 0.1, "without the watermark the corner stays black")
     }
 }
+
+/// Version 1.0 launches free: nothing can be bought, so every saved video carries the watermark.
+@MainActor final class PremiumOffTests: XCTestCase {
+    func testWithPremiumNotOfferedNobodyIsPremium() async {
+        XCTAssertFalse(PremiumStore.isOffered)
+        UserDefaults.standard.set(true, forKey: "premiumOwned")
+        defer { UserDefaults.standard.removeObject(forKey: "premiumOwned") }
+        let store = PremiumStore()
+        await store.load()
+        XCTAssertFalse(store.isPremium)
+        XCTAssertTrue(store.products.isEmpty)
+    }
+}

@@ -39,7 +39,7 @@ struct TakeStage<Leading: View, Trailing: View>: View {
     }
 }
 
-/// The watermark on the preview, where it will be in the saved video, for free users. Tap it to see Premium.
+/// The watermark on the preview, where it will be in the saved video, for free users. While Premium is sold, tapping it shows Premium.
 private struct WatermarkBadge: View {
     let size: CGSize
     @Environment(AppEnvironment.self) private var environment
@@ -47,13 +47,20 @@ private struct WatermarkBadge: View {
     var body: some View {
         if !environment.premium.isPremium {
             let scale = size.width / CaptionBurnInService.referenceWidth
-            Button { showingPremium = true } label: { Watermark(scale: scale) }
-                .buttonStyle(.plain)
-                .padding(.bottom, 14 * scale).padding(.trailing, 12 * scale)
-                .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
-                .accessibilityLabel("Made with SelfiePrompt watermark")
-                .accessibilityHint("Shows Premium, which removes it")
-                .sheet(isPresented: $showingPremium) { PremiumView() }
+            Group {
+                if PremiumStore.isOffered {
+                    Button { showingPremium = true } label: { Watermark(scale: scale) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows Premium, which removes it")
+                        .sheet(isPresented: $showingPremium) { PremiumView() }
+                } else {
+                    // Only a mark: it lets taps through to the video, as nothing can be bought yet.
+                    Watermark(scale: scale).allowsHitTesting(false)
+                }
+            }
+            .padding(.bottom, 14 * scale).padding(.trailing, 12 * scale)
+            .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+            .accessibilityLabel("Made with SelfiePrompt watermark")
         }
     }
 }
