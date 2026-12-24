@@ -28,12 +28,13 @@ These are stored in the app's own storage on your device. They are included in y
 
 **While you record**, SelfiePrompt listens so it can light up each script word as you say it, and saves when each word was said with the take to time its captions. This uses Apple's speech recognition **on your device only**. That audio is never sent anywhere. If your device can't recognize your language offline, there is no highlighting.
 
-**Auto Caption and Auto-Sync** use Apple's speech recognition to turn a take's audio into captions.
+**Captions from your voice** (From My Voice, and Match My Script to My Voice) use Apple's speech recognition to turn a take's audio into captions. A take recorded without a script gets its captions from your voice as soon as you stop recording.
 
+- On iOS 26 and later, this uses Apple's on-device speech model. The model for your language is downloaded from Apple once, if it is not on your device yet. Your audio is processed **on your device** and is not sent anywhere.
 - For languages your device can recognize offline, the audio is processed **on your device** and is not sent anywhere.
-- For languages that need Apple's speech service, the audio is **sent to Apple** to be recognized. SelfiePrompt tells you which applies before you start. Apple handles that audio under its own privacy policy: https://www.apple.com/legal/privacy/
+- For languages that need Apple's speech service, the audio is **sent to Apple** to be recognized. SelfiePrompt tells you so and waits for you to tap before it starts. Apple handles that audio under its own privacy policy: https://www.apple.com/legal/privacy/
 
-SelfiePrompt only sends audio to Apple when you start Auto Caption or Auto-Sync yourself.
+SelfiePrompt only sends audio to Apple after you tap to make captions in such a language.
 
 ## Watermark
 
