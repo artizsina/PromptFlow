@@ -1,14 +1,20 @@
 import AVFoundation
+import SwiftData
 import SwiftUI
 
 /// Shown right after a video take. The take plays big and on a loop with its captions on, in your style.
 /// Pick another style, or Off, from the row of styles, then Save Video saves exactly what you see.
+/// A take with no script is listened to straight away, and its captions are made from your voice.
 struct TakeReviewView: View {
     let session: RecordingSession
     let url: URL
     let done: () -> Void
     let editCaptions: () -> Void
     @State private var playback = MediaPlaybackController()
+    @Environment(\.modelContext) private var context
+    @State private var speech = SpeechTranscriptionService()
+    @State private var voice: VoiceState = .idle
+    private enum VoiceState: Equatable { case idle, listening, askFirst, nothingHeard, failed(String) }
     @State private var preset = CaptionPreset.builtIns.first ?? CaptionPreset(name: "One Word")
     @State private var showsCaptions = true
     @State private var aspect: CGFloat = 9.0 / 16.0
@@ -41,7 +47,7 @@ struct TakeReviewView: View {
             .layoutPriority(1)
             ScrubBar(playback: playback).padding(.horizontal, 6)
             if hasCaptions { StyleRow(preset: $preset, showsCaptions: $showsCaptions) }
-            else { Text("No script on this take, so no captions yet. Tap Edit to make them from your voice.").font(.footnote).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: .infinity, alignment: .leading) }
+            else { voiceStatus }
             bottomRow
         }
         .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 10)
@@ -54,9 +60,62 @@ struct TakeReviewView: View {
             playback.setEffects(effects)
             playback.play()
             Task { if let shape = await Self.aspectRatio(of: url) { aspect = shape } }
+            Task { await listenIfNoScript() }
         }
-        .onDisappear { playback.pause() }
+        .onDisappear { playback.pause(); if voice == .listening { speech.cancel() } }
         .onChange(of: preset.name) { _, name in captionStyleName = name }
+    }
+
+    /// While there are no captions: listening, a question before audio leaves the phone, or what went wrong.
+    @ViewBuilder private var voiceStatus: some View {
+        Group {
+            switch voice {
+            case .listening:
+                HStack(spacing: 10) { ProgressView().tint(.white); Text("Listening to your take to write your captions…") }
+            case .askFirst:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("This language is recognized by Apple's speech service, so your take's audio is sent to Apple to make captions.")
+                    Button("Make Captions from My Voice") { Task { await listen() } }.buttonStyle(.borderedProminent)
+                }
+            case .nothingHeard:
+                Text("No words were heard in this take. Tap Edit to type your own captions.")
+            case let .failed(message):
+                VStack(alignment: .leading, spacing: 8) { Text(message); Button("Try Again") { Task { await listen() } }.buttonStyle(.bordered) }
+            case .idle:
+                Text("No captions yet. Tap Edit to add them.")
+            }
+        }
+        .font(.footnote).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A take read from no script has no captions yet, so they are made from what you said, word by word.
+    /// When the language can't be recognized on the phone, it asks first instead, as the audio would go to Apple.
+    private func listenIfNoScript() async {
+        guard !hasCaptions, session.scriptSnapshot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, voice == .idle else { return }
+        if await speech.sendsAudioToApple(for: Locale.current) { voice = .askFirst } else { await listen() }
+    }
+
+    private func listen() async {
+        voice = .listening
+        session.transcriptionStatus = .transcribing
+        do {
+            let made = try await speech.voiceCaptions(for: url, locale: Locale.current, settings: CaptionSegmentationSettings())
+            session.rawTranscript = made.heard
+            session.transcriptionStatus = .completed
+            if made.captions.segments.isEmpty { voice = .nothingHeard }
+            else {
+                session.captionTrack = CaptionTrack(videoID: session.id, source: .speechRecognition, document: made.captions, languageCode: Locale.current.identifier)
+                voice = .idle
+            }
+        } catch SpeechTranscriptionError.cancelled {
+            session.transcriptionStatus = .cancelled; voice = .idle
+        } catch MediaImportError.noAudioTrack {
+            session.transcriptionStatus = .failed; voice = .nothingHeard
+        } catch {
+            session.transcriptionStatus = .failed; voice = .failed(error.localizedDescription)
+        }
+        try? context.save()
     }
 
     private var bottomRow: some View {
