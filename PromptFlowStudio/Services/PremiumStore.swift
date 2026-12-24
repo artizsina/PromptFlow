@@ -1,13 +1,16 @@
 import Foundation
 import Observation
+#if PREMIUM
 import StoreKit
+
+// Premium is built only when the PREMIUM build setting is on (Swift Active Compilation Conditions).
+// Version 1.0 launches free without it: the purchase code below is left out of the app entirely,
+// and every saved video carries the watermark. Add PREMIUM to bring Premium back in an update.
 
 /// SelfiePrompt Premium: an auto-renewing subscription, monthly or yearly, that removes the watermark from saved videos.
 /// The App Store handles the payment and renewals; the app only asks StoreKit whether this Apple Account has an active subscription.
 @MainActor @Observable final class PremiumStore {
-    /// Whether Premium is sold in this version. Version 1.0 launches free without it, so nothing in the app offers,
-    /// loads or checks a purchase and every saved video carries the watermark. Set to true to bring Premium back.
-    static let isOffered = false
+    static let isOffered = true
     static let monthlyID = "com.promptflowstudio.app.premium.monthly"
     static let yearlyID = "com.promptflowstudio.app.premium.yearly"
     static let productIDs = [yearlyID, monthlyID]
@@ -24,7 +27,6 @@ import StoreKit
     private var updates: Task<Void, Never>?
 
     init() {
-        guard Self.isOffered else { isPremium = false; return }
         isPremium = UserDefaults.standard.bool(forKey: Self.ownedKey)
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "ScreenshotPremium") { isPremium = true }
@@ -41,7 +43,6 @@ import StoreKit
 
     /// Fetches the plans and their prices, and checks the subscription.
     func load() async {
-        guard Self.isOffered else { return }
         if products.isEmpty, let found = try? await Product.products(for: Self.productIDs) {
             products = found.sorted { Self.productIDs.firstIndex(of: $0.id) ?? 0 < Self.productIDs.firstIndex(of: $1.id) ?? 0 }
         }
@@ -49,7 +50,6 @@ import StoreKit
     }
 
     func refreshOwnership() async {
-        guard Self.isOffered else { return }
         var owned = false
         for await result in Transaction.currentEntitlements {
             if case let .verified(transaction) = result, Self.productIDs.contains(transaction.productID), transaction.revocationDate == nil {
@@ -108,3 +108,13 @@ extension Product {
         return period.value == 1 ? unit : "\(period.value) \(unit)s"
     }
 }
+
+#else
+
+/// Version 1.0 has no purchases: Premium is left out of the build, so nobody is Premium and every saved video carries the watermark.
+@MainActor @Observable final class PremiumStore {
+    static let isOffered = false
+    let isPremium = false
+}
+
+#endif

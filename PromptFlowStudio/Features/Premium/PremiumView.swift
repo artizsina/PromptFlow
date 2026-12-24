@@ -25,6 +25,7 @@ struct Watermark: View {
     }
 }
 
+#if PREMIUM
 /// Premium: what it does, the two plans with their prices, Subscribe, Restore, and the links Apple requires for subscriptions.
 struct PremiumView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -124,3 +125,4 @@ struct PremiumView: View {
         .font(.body)
     }
 }
+#endif

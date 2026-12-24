@@ -50,15 +50,10 @@ final class WatermarkTests: XCTestCase {
     }
 }
 
-/// Version 1.0 launches free: nothing can be bought, so every saved video carries the watermark.
+/// Version 1.0 launches free: Premium is left out of the build, so every saved video carries the watermark.
 @MainActor final class PremiumOffTests: XCTestCase {
-    func testWithPremiumNotOfferedNobodyIsPremium() async {
+    func testVersionOneIsBuiltWithoutPremium() {
         XCTAssertFalse(PremiumStore.isOffered)
-        UserDefaults.standard.set(true, forKey: "premiumOwned")
-        defer { UserDefaults.standard.removeObject(forKey: "premiumOwned") }
-        let store = PremiumStore()
-        await store.load()
-        XCTAssertFalse(store.isPremium)
-        XCTAssertTrue(store.products.isEmpty)
+        XCTAssertFalse(PremiumStore().isPremium)
     }
 }

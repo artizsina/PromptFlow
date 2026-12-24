@@ -48,15 +48,15 @@ private struct WatermarkBadge: View {
         if !environment.premium.isPremium {
             let scale = size.width / CaptionBurnInService.referenceWidth
             Group {
-                if PremiumStore.isOffered {
-                    Button { showingPremium = true } label: { Watermark(scale: scale) }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows Premium, which removes it")
-                        .sheet(isPresented: $showingPremium) { PremiumView() }
-                } else {
-                    // Only a mark: it lets taps through to the video, as nothing can be bought yet.
-                    Watermark(scale: scale).allowsHitTesting(false)
-                }
+                #if PREMIUM
+                Button { showingPremium = true } label: { Watermark(scale: scale) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows Premium, which removes it")
+                    .sheet(isPresented: $showingPremium) { PremiumView() }
+                #else
+                // Only a mark: it lets taps through to the video, as nothing can be bought in this version.
+                Watermark(scale: scale).allowsHitTesting(false)
+                #endif
             }
             .padding(.bottom, 14 * scale).padding(.trailing, 12 * scale)
             .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
