@@ -64,33 +64,36 @@ struct CaptionWorkspaceView: View {
     }
     private var isVoiceTake: Bool { playback.url?.pathExtension.lowercased() == "m4a" }
 
-    private enum Tab: String, CaseIterable, Identifiable { case captions = "Captions", style = "Style", effects = "Effects"; var id: Self { self } }
-    @State private var tab: Tab = .captions
+    private enum Tab: String, CaseIterable, Identifiable {
+        case words = "Words", style = "Style", effects = "Effects"
+        var id: Self { self }
+        var icon: String { switch self { case .words: "text.bubble"; case .style: "textformat"; case .effects: "wand.and.stars" } }
+    }
+    @State private var tab: Tab = .words
+    @FocusState private var editingLine: Bool
 
-    /// Laid out like the screen after recording: the take big at the top, a thin scrub bar,
-    /// one row of tabs with a short panel for the chosen one, and Save Video at the bottom.
+    /// The take as big as it can be, Back and Save above it, a thin scrub bar under it,
+    /// then the chosen tool's panel and the Words, Style and Effects tools at the bottom.
     private var panels: some View {
         GeometryReader { geometry in
-            let panelHeight = max(140, geometry.size.height * 0.27)
+            let panelHeight = max(112, geometry.size.height * 0.1)
             VStack(spacing: 10) {
                 if playback.url != nil {
-                    TakeStage(playback: playback, document: editing.document, preset: shownPreset, aspect: videoAspect, isVoice: isVoiceTake) {
-                        takeMenu
+                    topBar
+                    TakeStage(playback: playback, document: editing.document, preset: shownPreset, aspect: videoAspect, isVoice: isVoiceTake, onCaptionTap: captionTapAction) {
+                        EmptyView()
                     } trailing: {
-                        Text("\(CaptionTime.format(playback.currentTime)) / \(CaptionTime.format(playback.duration))")
-                            .font(.footnote.weight(.semibold).monospacedDigit())
-                            .padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.45), in: Capsule())
+                        EmptyView()
                     }
                     .layoutPriority(1)
-                    ScrubBar(playback: playback).padding(.horizontal, 6)
+                    timeRow
+                    // A wide video leaves room over; the tools stay at the bottom, under your thumb.
+                    Spacer(minLength: 0)
                     if hasCaptions && !isWorking && errorMessage == nil {
-                        tabRow
                         tabContent(height: panelHeight)
-                        if !isVoiceTake, let url = playback.url {
-                            SaveVideoButton(url: url, document: editing.document, preset: shownPreset, effects: effects)
-                        }
+                        tabRow
                     } else {
-                        ScrollView { status.padding(.vertical, 4) }.frame(height: panelHeight + 100)
+                        ScrollView { status.padding(.vertical, 4) }.frame(height: panelHeight + 70)
                     }
                 } else {
                     if !sessions.isEmpty { HStack { takeMenu; Spacer() } }
@@ -99,9 +102,37 @@ struct CaptionWorkspaceView: View {
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 10)
+            .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 8)
             .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
+    }
+
+    /// Back on the left, Save on the right, and the take you are editing in the middle.
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            Button(action: goBack) {
+                HStack(spacing: 4) { Image(systemName: "chevron.left").font(.body.weight(.bold)); Text("Back") }
+                    .font(.body.weight(.semibold)).frame(minWidth: 72, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            takeMenu.layoutPriority(-1)
+            Spacer(minLength: 0)
+            if !isVoiceTake, let url = playback.url {
+                SaveVideoButton(url: url, document: editing.document, preset: shownPreset, effects: effects, compact: true).disabled(isWorking)
+            } else { Color.clear.frame(width: 72, height: 36) }
+        }
+    }
+
+    /// Where you are in the take, with the time on either side of the bar instead of on the video.
+    private var timeRow: some View {
+        HStack(spacing: 10) {
+            Text(CaptionTime.format(playback.currentTime))
+            ScrubBar(playback: playback)
+            Text(CaptionTime.format(playback.duration))
+        }
+        .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+        .padding(.horizontal, 4)
     }
 
     /// No video yet, work in progress, a problem, or the choice of where captions come from.
@@ -114,7 +145,7 @@ struct CaptionWorkspaceView: View {
         }
     }
 
-    /// The take's name and time in a chip on the video; opens the list of takes, Import and Delete.
+    /// The take's name in a chip; opens the list of takes, Import and Delete.
     private var takeMenu: some View {
         Menu {
             Picker("Take", selection: Binding(get: { session?.id }, set: { environment.router.selectedRecordingSessionID = $0 })) {
@@ -126,32 +157,41 @@ struct CaptionWorkspaceView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "film.stack")
-                Text(sessions.count == 1 ? "1 take" : "\(sessions.count) takes")
+                Text(session.map(takeName) ?? (sessions.count == 1 ? "1 take" : "\(sessions.count) takes")).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
             .font(.footnote.weight(.semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 12).frame(height: 34).background(.black.opacity(0.45), in: Capsule())
+            .padding(.horizontal, 12).frame(height: 34).background(.white.opacity(0.12), in: Capsule())
         }
         .disabled(isWorking)
-        .accessibilityLabel(session.map { "Take: \(takeTitle($0))" } ?? "Choose a take")
+        .accessibilityLabel(session.map { "Take: \(takeTitle($0)). \(sessions.count == 1 ? "1 take" : "\(sessions.count) takes")" } ?? "Choose a take")
     }
 
-    /// Captions, Style and Effects as chips, in the look of the style row.
+    /// Words, Style and Effects, each an icon over its name.
     private var tabRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(tabs) { item in
                 let selected = item == tab
-                Button { tab = item } label: { Text(item.rawValue).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 36) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(selected ? Color.black : Color.white)
-                    .background(selected ? Color.white : Color.white.opacity(0.1), in: Capsule())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                Button { tab = item; if item != .words { editingLine = false } } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.icon).font(.system(size: 19, weight: .semibold))
+                        Text(item.rawValue).font(.caption.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(selected ? Color.white.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.5))
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(4)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    /// A voice recording has no picture, so it has no Effects or Save tab.
-    private var tabs: [Tab] { isVoiceTake ? [.captions, .style] : Tab.allCases }
+    /// A voice recording has no picture, so it has no Effects.
+    private var tabs: [Tab] { isVoiceTake ? [.words, .style] : Tab.allCases }
 
     private var noVideo: some View {
         VStack(spacing: 14) {
@@ -191,10 +231,10 @@ struct CaptionWorkspaceView: View {
         .background(prominent ? Color.accentColor : StudioTheme.panel, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    /// The controls of the chosen tab, in a short panel so the video stays big.
+    /// The controls of the chosen tool, in a short panel so the video stays big.
     @ViewBuilder private func tabContent(height: CGFloat) -> some View {
         switch tab {
-        case .captions: captionLines(height: height)
+        case .words: wordsPanel(height: height)
         case .style:
             VStack(alignment: .leading, spacing: 14) {
                 StyleRow(preset: $preset, showsCaptions: .constant(true), includesOff: false)
@@ -209,37 +249,120 @@ struct CaptionWorkspaceView: View {
         }
     }
 
-    private func captionLines(height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Tap a time to jump there, or edit the words.").font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Button { editing.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(!editing.canUndo)
-                Menu {
-                    Section("Start over") {
-                        if hasScript { Button("From My Script", systemImage: "text.page") { confirmReplacement(useScript) } }
-                        Button("From My Voice", systemImage: "waveform") { confirmReplacement(autoCaption) }
-                        if hasScript { Button("Match My Script to My Voice", systemImage: "arrow.triangle.2.circlepath") { confirmReplacement(autoSync) } }
-                        Button("Import Subtitle File", systemImage: "doc") { confirmReplacement { chooseSubtitle(.srt) } }
-                    }
-                    Section {
-                        Button("Fine-Tune Timing and Style", systemImage: "slider.horizontal.3") { showingFineTune = true }
-                        Button("Export Subtitle File", systemImage: "square.and.arrow.up") { showingSubtitleExport = true }
-                        if linkedScript != nil { Button("Update Script from Captions", systemImage: "text.badge.checkmark") { showingScriptUpdate = true } }
-                        if let url = playback.url { ShareLink(item: url) { Label("Share Video Without Captions", systemImage: "video") } }
-                    }
-                } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44) }.accessibilityLabel("Caption options")
+    // MARK: Words
+
+    private var orderedLines: [CaptionSegment] { editing.document.orderedSegments }
+    /// The line being edited: the chosen one, else the one at the playhead, else the first.
+    private var currentLine: CaptionSegment? {
+        orderedLines.first { $0.id == selectedSegmentID } ?? editing.document.segment(at: playback.currentTime) ?? orderedLines.first
+    }
+    private var currentIndex: Int? { currentLine.flatMap { line in orderedLines.firstIndex { $0.id == line.id } } }
+
+    /// One caption at a time: arrows to the lines before and after, and the words to fix in between.
+    private func wordsPanel(height: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                lineArrow("chevron.left", label: "Previous caption", disabled: (currentIndex ?? 0) == 0) { step(-1) }
+                TextField("Caption", text: currentTextBinding, axis: .vertical)
+                    .lineLimit(1...3)
+                    .focused($editingLine)
+                    .submitLabel(.done)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(.white.opacity(editingLine ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(editingLine ? 0.5 : 0), lineWidth: 1.5))
+                    .accessibilityLabel("Caption text")
+                lineArrow("chevron.right", label: "Next caption", disabled: (currentIndex ?? 0) >= orderedLines.count - 1) { step(1) }
             }
-            ScrollViewReader { reader in
-                ScrollView {
-                    CaptionLineList(editing: editing, currentTime: playback.currentTime) { playback.seek(to: $0) }
+            HStack(spacing: 4) {
+                if let currentIndex, let line = currentLine {
+                    Text("Caption \(currentIndex + 1) of \(orderedLines.count) · \(CaptionTime.format(line.startTime))")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.white.opacity(0.55))
                 }
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .onChange(of: selectedSegmentID) { _, id in if let id, playback.isPlaying { withAnimation { reader.scrollTo(id, anchor: .center) } } }
+                Spacer()
+                if editingLine {
+                    Button("Done") { editingLine = false }.font(.subheadline.weight(.semibold)).frame(minHeight: 40).padding(.horizontal, 8)
+                }
+                Button { editing.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 40).contentShape(Rectangle()) }
+                    .disabled(!editing.canUndo).accessibilityLabel("Undo")
+                captionOptions
             }
-            .frame(maxHeight: .infinity)
+            .buttonStyle(.plain)
         }
-        .frame(height: height)
+        .frame(height: height, alignment: .top)
+    }
+
+    private func lineArrow(_ systemImage: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage).font(.system(size: 17, weight: .bold)).frame(width: 44, height: 58)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain).opacity(disabled ? 0.3 : 1).disabled(disabled).accessibilityLabel(label)
+    }
+
+    private var currentTextBinding: Binding<String> {
+        Binding(get: { currentLine?.text ?? "" }, set: { value in
+            guard let line = currentLine else { return }
+            // Return finishes editing instead of starting a new line.
+            if value.contains("\n") { editingLine = false }
+            let text = value.replacingOccurrences(of: "\n", with: " ")
+            if text != line.text { editing.updateText(id: line.id, text: text) }
+        })
+    }
+
+    /// Moves to the caption before or after, and shows it on the video.
+    private func step(_ offset: Int) {
+        guard let index = currentIndex else { return }
+        let target = min(max(0, index + offset), orderedLines.count - 1)
+        let line = orderedLines[target]
+        playback.pause()
+        selectedSegmentID = line.id
+        // Just inside the line, so the frame shown belongs to it and not to the end of the one before.
+        playback.seek(to: min(line.startTime + 0.05, (line.startTime + line.endTime) / 2))
+    }
+
+    private var captionTapAction: (() -> Void)? {
+        guard hasCaptions else { return nil }
+        return { editCurrentCaption() }
+    }
+
+    /// A tap on the caption on the video: stop there and open its words to edit.
+    private func editCurrentCaption() {
+        playback.pause()
+        // Keeps the line you just moved to; otherwise the one on screen.
+        let time = playback.currentTime
+        let chosenIsShown = currentLine.map { $0.startTime - 0.25 <= time && time <= $0.endTime + 0.25 } ?? false
+        if !chosenIsShown, let line = editing.document.segment(at: time) { selectedSegmentID = line.id }
+        tab = .words
+        editingLine = true
+    }
+
+    private func goBack() {
+        editingLine = false
+        playback.pause()
+        let back = environment.router.previousDestination
+        environment.router.destination = back == .captions ? .library : back
+    }
+
+    private var captionOptions: some View {
+        Menu {
+            Section("Start over") {
+                if hasScript { Button("From My Script", systemImage: "text.page") { confirmReplacement(useScript) } }
+                Button("From My Voice", systemImage: "waveform") { confirmReplacement(autoCaption) }
+                if hasScript { Button("Match My Script to My Voice", systemImage: "arrow.triangle.2.circlepath") { confirmReplacement(autoSync) } }
+                Button("Import Subtitle File", systemImage: "doc") { confirmReplacement { chooseSubtitle(.srt) } }
+            }
+            Section {
+                Button("Fine-Tune Timing and Style", systemImage: "slider.horizontal.3") { showingFineTune = true }
+                Button("Export Subtitle File", systemImage: "square.and.arrow.up") { showingSubtitleExport = true }
+                if linkedScript != nil { Button("Update Script from Captions", systemImage: "text.badge.checkmark") { showingScriptUpdate = true } }
+                if let url = playback.url { ShareLink(item: url) { Label("Share Video Without Captions", systemImage: "video") } }
+            }
+        } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 40) }
+        .accessibilityLabel("Caption options")
     }
 
     var body: some View {
@@ -247,7 +370,7 @@ struct CaptionWorkspaceView: View {
         .sheet(isPresented: $showingFineTune) { fineTune }
         .sheet(isPresented: $showingSubtitleExport) { NavigationStack { CaptionExportView(document: editing.document).navigationTitle("Subtitle File").toolbar { Button("Done") { showingSubtitleExport = false } } } }
         .onChange(of: session?.id) { loadSession() }
-        .onChange(of: playback.currentTime) { _, time in selectedSegmentID = editing.document.segment(at: time)?.id }
+        .onChange(of: playback.currentTime) { _, time in if !editingLine, let line = editing.document.segment(at: time) { selectedSegmentID = line.id } }
         .onChange(of: editing.document) { _, _ in if let source = session?.captionSource, source != .none { saveTrack(source: source) } }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: importMode == .video ? [.movie] : [.plainText]) { result in handleImport(result) }
         .sheet(isPresented: $showingScriptUpdate) { ScriptUpdateConfirmationView(script: linkedScript?.body ?? "", captions: editing.document.orderedSegments.map(\.text).joined(separator: "\n")) { updateScript() } }
@@ -277,7 +400,7 @@ struct CaptionWorkspaceView: View {
         guard let session else { editing.load(CaptionDocument()); effects = VideoEffects(); playback.removeMedia(); return }
         editing.load(session.captionTrack?.document ?? CaptionDocument())
         selectedSegmentID = editing.document.orderedSegments.first?.id; selectedIDs = []
-        effects = session.videoEffects; tab = .captions
+        effects = session.videoEffects; tab = .words; editingLine = false
         if let url = session.videoURL {
             playback.load(ImportedMedia(url: url, duration: session.duration, hasAudio: true))
             Task { if let aspect = await Self.aspectRatio(of: url) { videoAspect = aspect } }
@@ -341,12 +464,10 @@ struct CaptionWorkspaceView: View {
     }
     private func useScript() {
         guard let session, !session.scriptSnapshot.isEmpty else { return }
-        var timed = ScriptCaptionTimingService().makeCaptions(script: session.scriptSnapshot, duration: session.duration, events: session.playbackEvents)
-        // Words heard while recording, the same ones the prompter lit up, time the script to your voice.
-        let spoken = session.spokenWords
-        if spoken.count >= 2 { timed = ScriptAlignmentService().align(scriptDocument: timed, recognizedWords: spoken).document }
-        editing.replaceAll(with: CaptionSegmentationService().segment(document: timed, settings: segmentationSettings, source: .prompterScript))
-        saveTrack(source: spoken.count >= 2 ? .alignedPrompterScript : .prompterScript)
+        // Words heard while recording, the same ones the prompter lit up, time the script to your voice and say where you stopped.
+        let made = TakeCaptionMaker.scriptCaptions(script: session.scriptSnapshot, duration: session.duration, events: session.playbackEvents, spoken: session.spokenWords, settings: segmentationSettings)
+        editing.replaceAll(with: made.document)
+        saveTrack(source: made.aligned ? .alignedPrompterScript : .prompterScript)
     }
     private func autoCaption() { showingAutoCaptionSetup = true }
     private func autoSync() { workTask?.cancel(); workTask = Task { await transcribe(alignToScript: true) } }
@@ -389,12 +510,19 @@ struct CaptionWorkspaceView: View {
         .navigationTitle("Captions")
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        // While a take is open the page has its own Back, so the tab bar steps aside to give the video room.
+        .toolbar(playback.url != nil ? .hidden : .visible, for: .tabBar)
         #endif
         .onAppear { if let saved = CaptionPreset.builtIns.first(where: { $0.name == captionStyleName }) { preset = saved }; loadSession() }
         .onChange(of: preset.name) { _, name in captionStyleName = name }
         .onDisappear { playback.pause() }
-        .onChange(of: isVoiceTake) { _, voice in if voice && tab == .effects { tab = .captions } }
+        .onChange(of: isVoiceTake) { _, voice in if voice && tab == .effects { tab = .words } }
         .onChange(of: effects, initial: true) { _, value in playback.setEffects(value) }
+    }
+
+    /// The project's name, or Imported Video.
+    private func takeName(_ take: RecordingSession) -> String {
+        take.scriptID.flatMap { id in scripts.first { $0.id == id } }.map { $0.project?.title ?? $0.title } ?? "Imported Video"
     }
 
     private func takeTitle(_ take: RecordingSession) -> String {
