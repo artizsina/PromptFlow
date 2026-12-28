@@ -15,13 +15,19 @@ struct LibraryView: View {
     @State private var confirmingEmptyTrash = false
 
     var shownProjects: [StudioProject] {
-        model.filtered(projects, includeTrash: mode == .trash, favoritesOnly: mode == .favorites)
+        model.filtered(projects, includeTrash: mode == .trash, favoritesOnly: mode == .favorites ? true : nil)
     }
 
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, folderID: $model.folderID, folders: folders, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject)
+            if sizeClass == .compact {
+                // iPhone: the search field gets the whole row; New Project and the view options are in the toolbar.
+                LibrarySearchField(query: $model.query, searchFocused: $searchFocused)
+                    .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 10).background(StudioTheme.panel)
+            } else {
+                LibraryCommandBar(query: $model.query, sort: $model.sort, favoritesOnly: $model.showFavoritesOnly, folderID: $model.folderID, folders: folders, grid: $grid, searchFocused: $searchFocused, filterAvailable: mode != .favorites && mode != .trash, newProject: createProject)
+            }
             Divider()
             Group {
                 if shownProjects.isEmpty { emptyState }
@@ -35,6 +41,8 @@ struct LibraryView: View {
             // iPhone has no sidebar, so Trash is reached from here.
             if sizeClass == .compact && mode == .library {
                 ToolbarItem { NavigationLink { LibraryView(mode: .trash) } label: { Label("Trash", systemImage: "trash") } }
+                ToolbarItem { compactOptions }
+                ToolbarItem { Button(action: createProject) { Label("New Project", systemImage: "plus") }.buttonStyle(.borderedProminent) }
             }
             if mode == .trash && !shownProjects.isEmpty {
                 ToolbarItem { Button("Empty Trash", role: .destructive) { confirmingEmptyTrash = true } }
@@ -48,6 +56,17 @@ struct LibraryView: View {
         } message: { Text("Every project in Trash is deleted permanently. This can't be undone.") }
         .onReceive(NotificationCenter.default.publisher(for: .newProject)) { _ in createProject() }
         .onChange(of: environment.router.findRequested) { searchFocused = true }
+    }
+
+    /// On iPhone, the sort, folder, favorites and layout choices the wider command bar shows, in one menu.
+    private var compactOptions: some View {
+        @Bindable var model = model
+        return Menu {
+            Picker("Sort", selection: $model.sort) { ForEach(ProjectSort.allCases) { Text($0.rawValue).tag($0) } }
+            if !folders.isEmpty { Picker("Folder", selection: $model.folderID) { Text("All Folders").tag(UUID?.none); ForEach(folders) { Text($0.name).tag(UUID?.some($0.id)) } } }
+            Toggle("Favorites Only", systemImage: "star", isOn: $model.showFavoritesOnly)
+            Picker("Layout", selection: $grid) { Label("Grid", systemImage: "square.grid.2x2").tag(true); Label("List", systemImage: "list.bullet").tag(false) }
+        } label: { Label("View Options", systemImage: "line.3.horizontal.decrease.circle") }
     }
 
     @ViewBuilder private var emptyState: some View {
@@ -115,8 +134,7 @@ private struct LibraryCommandBar: View {
 
     private var controls: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search projects", text: $query).textFieldStyle(.plain).focused(searchFocused); if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search") } }
-                .padding(.horizontal, 11).frame(width: 230, height: 34).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.compactRadius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.compactRadius).stroke(StudioTheme.separator))
+            LibrarySearchField(query: $query, searchFocused: searchFocused).frame(width: 230)
             Divider().frame(height: 22)
             Button(action: newProject) { Label("New Project", systemImage: "plus") }.buttonStyle(.borderedProminent).keyboardShortcut("n", modifiers: .command)
             Spacer(minLength: 8)
@@ -125,6 +143,15 @@ private struct LibraryCommandBar: View {
             Button { favoritesOnly.toggle() } label: { Image(systemName: favoritesOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") }.buttonStyle(.bordered).disabled(!filterAvailable).accessibilityLabel("Filter favorites").accessibilityValue(favoritesOnly ? "On" : "Off")
             Picker("Layout", selection: $grid) { Image(systemName: "square.grid.2x2").tag(true); Image(systemName: "list.bullet").tag(false) }.pickerStyle(.segmented).labelsHidden().frame(width: 86).accessibilityLabel("Project layout")
         }.controlSize(.small)
+    }
+}
+
+private struct LibrarySearchField: View {
+    @Binding var query: String
+    var searchFocused: FocusState<Bool>.Binding
+    var body: some View {
+        HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search projects", text: $query).textFieldStyle(.plain).focused(searchFocused); if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search") } }
+            .padding(.horizontal, 11).frame(minHeight: 36).background(StudioTheme.elevated, in: RoundedRectangle(cornerRadius: StudioTheme.compactRadius, style: .continuous)).overlay(RoundedRectangle(cornerRadius: StudioTheme.compactRadius).stroke(StudioTheme.separator))
     }
 }
 
