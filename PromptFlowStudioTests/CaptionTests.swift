@@ -6,9 +6,11 @@ final class CaptionTests: XCTestCase {
         let words = [TimedCaptionWord(startTime: 1, endTime: 1.5, text: "Hello", confidence: 1.2, order: 0)]
         var segment = CaptionSegment(startTime: 1, endTime: 2, text: "Hello", order: 0, timedWords: words)
         XCTAssertTrue(segment.contains(1.25)); XCTAssertFalse(segment.contains(2)); XCTAssertEqual(segment.duration, 1)
-        segment.updateTranscript("Hello there")
-        XCTAssertEqual(segment.timedWords, words); XCTAssertEqual(segment.timingStatus, .needsReview)
         XCTAssertEqual(segment.timedWords.first?.confidence, 1)
+        // A word added: the words share the time the old word took, so each still lights up when it is said.
+        segment.updateTranscript("Hello there")
+        XCTAssertEqual(segment.timedWords.map(\.text), ["Hello", "there"]); XCTAssertEqual(segment.timingStatus, .aligned)
+        XCTAssertEqual(segment.timedWords.first?.startTime, 1); XCTAssertEqual(try XCTUnwrap(segment.timedWords.last?.endTime), 1.5, accuracy: 0.001)
     }
 
     func testSegmentOrderingUsesTimeThenOrder() {

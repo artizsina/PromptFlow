@@ -41,6 +41,18 @@ import Observation
     func mergePrevious(id: UUID) { merge(id: id, direction: -1) }
     func mergeNext(id: UUID) { merge(id: id, direction: 1) }
     func duplicate(id: UUID) { mutate { document in guard let sourceIndex = document.orderedSegments.firstIndex(where: { $0.id == id }) else { return }; var ordered = document.orderedSegments; let source = ordered[sourceIndex]; let shift = max(minimumDuration, source.duration); for index in (sourceIndex + 1)..<ordered.count { ordered[index].startTime += shift; ordered[index].endTime += shift }; var copy = source; copy.id = UUID(); copy.startTime = source.endTime; copy.endTime = source.endTime + shift; copy.source = .manual; ordered.insert(copy, at: sourceIndex + 1); document.segments = ordered } }
+    /// A new, empty caption at `time`, in the pause it falls in, for words the voice captions missed.
+    /// Returns its id, or nil when `time` is inside a caption or the pause is too short.
+    @discardableResult func insertCaption(at time: TimeInterval, duration mediaDuration: TimeInterval) -> UUID? {
+        let ordered = document.orderedSegments
+        guard !ordered.contains(where: { $0.startTime <= time && time < $0.endTime }) else { return nil }
+        let next = ordered.first { $0.startTime > time }?.startTime ?? max(mediaDuration, time + 2)
+        let end = min(time + 2, next, mediaDuration > 0 ? mediaDuration : time + 2)
+        guard end - time >= minimumDuration else { return nil }
+        let segment = CaptionSegment(startTime: time, endTime: end, text: "", order: ordered.count, source: .manual)
+        mutate { $0.segments.append(segment) }
+        return segment.id
+    }
     func delete(id: UUID) { mutate { $0.segments.removeAll { $0.id == id } } }
 
     func adjustStart(id: UUID, to value: TimeInterval) { mutate { document in var ordered = document.orderedSegments; guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }; let lower = index > 0 ? ordered[index - 1].endTime : 0; ordered[index].startTime = min(ordered[index].endTime - minimumDuration, max(lower, value)); document.segments = ordered } }

@@ -33,6 +33,10 @@ struct CaptionWorkspaceView: View {
     @State private var videoAspect: CGFloat = 9.0 / 16.0
     @State private var showingFineTune = false
     @State private var showingSubtitleExport = false
+    /// What to keep of the take, while trimming; nil when nothing is being trimmed.
+    @State private var cutPlan: VideoCutPlan?
+    @State private var cutFrom: TimeInterval?
+    @State private var confirmingCut = false
     @AppStorage("captionSize") private var captionSize = 1.0
     /// The open take's look and green screen, saved on the take itself.
     @State private var effects = VideoEffects()
@@ -65,9 +69,9 @@ struct CaptionWorkspaceView: View {
     private var isVoiceTake: Bool { playback.url?.pathExtension.lowercased() == "m4a" }
 
     private enum Tab: String, CaseIterable, Identifiable {
-        case words = "Words", style = "Style", effects = "Effects"
+        case words = "Words", style = "Style", effects = "Effects", trim = "Trim"
         var id: Self { self }
-        var icon: String { switch self { case .words: "text.bubble"; case .style: "textformat"; case .effects: "wand.and.stars" } }
+        var icon: String { switch self { case .words: "text.bubble"; case .style: "textformat"; case .effects: "wand.and.stars"; case .trim: "scissors" } }
     }
     @State private var tab: Tab = .words
     @FocusState private var editingLine: Bool
@@ -211,6 +215,7 @@ struct CaptionWorkspaceView: View {
             }
             choice("From My Voice", detail: "Listens to the take and writes down what you said.", systemImage: "waveform", prominent: !hasScript, action: autoCaption)
             Menu {
+                Button("Type My Own Captions", systemImage: "character.cursor.ibeam", action: addCaptionHere)
                 if hasScript { Button("Match My Script to My Voice", systemImage: "arrow.triangle.2.circlepath", action: autoSync) }
                 Button("Import SRT File", systemImage: "doc") { chooseSubtitle(.srt) }
                 Button("Import WebVTT File", systemImage: "doc") { chooseSubtitle(.webVTT) }
@@ -246,6 +251,7 @@ struct CaptionWorkspaceView: View {
                 if !isVoiceTake { VideoEffectsPicker(effects: effectsBinding, currentTime: playback.currentTime) { playback.seek(to: $0) } }
             }
             .frame(height: height)
+        case .trim: trimPanel(height: height)
         }
     }
 
@@ -286,6 +292,8 @@ struct CaptionWorkspaceView: View {
                 if editingLine {
                     Button("Done") { editingLine = false }.font(.subheadline.weight(.semibold)).frame(minHeight: 40).padding(.horizontal, 8)
                 }
+                Button(action: addCaptionHere) { Image(systemName: "plus.bubble").frame(width: 40, height: 40).contentShape(Rectangle()) }
+                    .accessibilityLabel("Add a caption here")
                 Button { editing.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 40).contentShape(Rectangle()) }
                     .disabled(!editing.canUndo).accessibilityLabel("Undo")
                 captionOptions
@@ -322,6 +330,98 @@ struct CaptionWorkspaceView: View {
         selectedSegmentID = line.id
         // Just inside the line, so the frame shown belongs to it and not to the end of the one before.
         playback.seek(to: min(line.startTime + 0.05, (line.startTime + line.endTime) / 2))
+    }
+
+    /// A new caption at the playhead, for words the voice captions missed, open to type into.
+    private func addCaptionHere() {
+        playback.pause()
+        let time = playback.currentTime
+        guard let id = editing.insertCaption(at: time, duration: playback.duration) else {
+            errorMessage = "There's a caption here already. Move to a pause between captions to add one, or fix this caption's words."
+            return
+        }
+        selectedSegmentID = id; tab = .words; editingLine = true
+        saveTrack(source: session?.captionTrack?.source ?? .speechRecognition)
+    }
+
+    /// A caption left empty after typing is taken out again.
+    private func removeEmptyCaptions() {
+        let empty = editing.document.segments.filter { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !empty.isEmpty else { return }
+        empty.forEach { editing.delete(id: $0.id) }
+        if let selectedSegmentID, empty.contains(where: { $0.id == selectedSegmentID }) { self.selectedSegmentID = nil }
+        saveTrack(source: session?.captionTrack?.source ?? .speechRecognition)
+    }
+
+    // MARK: Trim
+
+    private var currentCutPlan: VideoCutPlan { cutPlan ?? VideoCutPlan(duration: playback.duration) }
+
+    /// Trim the start and end, and cut parts out of the middle. Nothing changes until Apply.
+    private func trimPanel(height: CGFloat) -> some View {
+        let plan = currentCutPlan
+        return VStack(spacing: 8) {
+            CutBar(plan: plan, duration: playback.duration, playhead: playback.currentTime, cutFrom: cutFrom) { playback.pause(); playback.seek(to: $0) }
+                .frame(height: 30)
+            HStack(spacing: 6) {
+                trimButton("Start Here", systemImage: "arrow.right.to.line") { var value = plan; value.start = min(playback.currentTime, value.end - 0.5); cutPlan = value }
+                trimButton(cutFrom == nil ? "Cut From Here" : "Cut To Here", systemImage: "scissors", highlighted: cutFrom != nil) { markCut() }
+                trimButton("End Here", systemImage: "arrow.left.to.line") { var value = plan; value.end = max(playback.currentTime, value.start + 0.5); cutPlan = value }
+            }
+            HStack(spacing: 8) {
+                Text(cutFrom != nil ? "Move to where the cut ends, then tap Cut To Here." : "Keeps \(CaptionTime.format(plan.keptDuration)) of \(CaptionTime.format(playback.duration))")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(.white.opacity(0.6)).lineLimit(2)
+                Spacer(minLength: 4)
+                if cutPlan != nil || cutFrom != nil { Button("Reset") { cutPlan = nil; cutFrom = nil }.font(.subheadline) }
+                Button("Apply") { confirmingCut = true }
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.borderedProminent)
+                    .disabled(plan.keepsEverything(of: playback.duration) || plan.keptRanges.isEmpty || isWorking)
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(height: max(height, 120), alignment: .top)
+    }
+
+    private func trimButton(_ title: String, systemImage: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { playback.pause(); action() } label: {
+            Label(title, systemImage: systemImage).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(highlighted ? Color.orange.opacity(0.35) : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    /// The first tap marks where a cut starts, the second where it ends.
+    private func markCut() {
+        let time = playback.currentTime
+        guard let from = cutFrom else { cutFrom = time; return }
+        cutFrom = nil
+        let range = min(from, time)...max(from, time)
+        guard range.upperBound - range.lowerBound >= VideoCutPlan.minimumPart else { return }
+        var value = currentCutPlan; value.cuts.append(range); cutPlan = value
+    }
+
+    /// Makes the trimmed video, moves the captions with it, and puts it in place of the take's video.
+    private func applyCut() async {
+        guard let session, let url = session.videoURL, let plan = cutPlan else { return }
+        isWorking = true; playback.pause()
+        do {
+            let trimmed = try await VideoCutService.export(url, plan: plan)
+            let source = session.captionTrack?.source ?? .speechRecognition
+            editing.replaceAll(with: plan.apply(to: editing.document))
+            if let heard = session.rawTranscript { session.rawTranscript = plan.apply(to: heard) }
+            session.spokenWords = session.spokenWords.compactMap { word in
+                guard let start = plan.newTime(for: word.startTime) else { return nil }
+                var moved = word; moved.startTime = start; moved.endTime = plan.newTime(for: word.endTime) ?? start; return moved
+            }
+            session.videoReference = trimmed.path
+            session.duration = plan.keptDuration
+            saveTrack(source: source)
+            // Only the app's own copy of the take is removed, never a file kept anywhere else.
+            if url.standardizedFileURL.path.hasPrefix(URL.applicationSupportDirectory.appending(path: "PromptFlowStudio/Media").standardizedFileURL.path) { try? FileManager.default.removeItem(at: url) }
+            playback.load(ImportedMedia(url: trimmed, duration: session.duration, hasAudio: true))
+            cutPlan = nil; cutFrom = nil
+        } catch { errorMessage = error.localizedDescription }
+        isWorking = false
     }
 
     private var captionTapAction: (() -> Void)? {
@@ -383,6 +483,10 @@ struct CaptionWorkspaceView: View {
             Button("Delete Take", role: .destructive) { if let take = takeToDelete { delete(take) }; takeToDelete = nil }
             Button("Cancel", role: .cancel) { takeToDelete = nil }
         } message: { Text("The video and its captions are removed from SelfiePrompt. Copies you saved to Photos are kept.") }
+        .alert("Trim the video?", isPresented: $confirmingCut) {
+            Button("Trim Video", role: .destructive) { workTask?.cancel(); workTask = Task { await applyCut() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The parts you took out are removed from this take, and your captions move with the video. Copies you saved to Photos are kept.") }
         #if os(iOS)
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .videos, preferredItemEncoding: .current)
         .onChange(of: photoItem) { _, item in guard let item else { return }; workTask?.cancel(); workTask = Task { await importPhoto(item) } }
@@ -400,7 +504,7 @@ struct CaptionWorkspaceView: View {
         guard let session else { editing.load(CaptionDocument()); effects = VideoEffects(); playback.removeMedia(); return }
         editing.load(session.captionTrack?.document ?? CaptionDocument())
         selectedSegmentID = editing.document.orderedSegments.first?.id; selectedIDs = []
-        effects = session.videoEffects; tab = .words; editingLine = false
+        effects = session.videoEffects; tab = .words; editingLine = false; cutPlan = nil; cutFrom = nil
         if let url = session.videoURL {
             playback.load(ImportedMedia(url: url, duration: session.duration, hasAudio: true))
             Task { if let aspect = await Self.aspectRatio(of: url) { videoAspect = aspect } }
@@ -477,7 +581,6 @@ struct CaptionWorkspaceView: View {
         if alignToScript { session.alignmentStatus = .aligning }
         persist()
         do {
-            if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech.requestAuthorization() }
             let audioURL = try await MediaImportService().extractAudio(from: videoURL)
             defer { try? FileManager.default.removeItem(at: audioURL) }
             let transcript = try await speech.transcribeAudio(at: audioURL, locale: Locale(identifier: selectedLocaleIdentifier))
@@ -516,7 +619,8 @@ struct CaptionWorkspaceView: View {
         .onAppear { if let saved = CaptionPreset.builtIns.first(where: { $0.name == captionStyleName }) { preset = saved }; loadSession() }
         .onChange(of: preset.name) { _, name in captionStyleName = name }
         .onDisappear { playback.pause() }
-        .onChange(of: isVoiceTake) { _, voice in if voice && tab == .effects { tab = .words } }
+        .onChange(of: isVoiceTake) { _, voice in if voice && (tab == .effects || tab == .trim) { tab = .words } }
+        .onChange(of: editingLine) { _, editing in if !editing { removeEmptyCaptions() } }
         .onChange(of: effects, initial: true) { _, value in playback.setEffects(value) }
     }
 
@@ -559,4 +663,42 @@ private struct ScriptUpdateConfirmationView: View {
     let script: String; let captions: String; let confirm: () -> Void
     var body: some View { VStack(alignment: .leading, spacing: 16) { Text("Update Script from Captions?").font(StudioType.sectionTitle); Text("This explicit action replaces the linked script. Caption editing never changes it automatically.").foregroundStyle(.secondary); ViewThatFits(in: .horizontal) { HStack { comparison("Current Script", script); comparison("Caption Transcript", captions) }; VStack { comparison("Current Script", script); comparison("Caption Transcript", captions) } }.frame(minHeight: 260); HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button("Replace Script", role: .destructive) { confirm(); dismiss() }.keyboardShortcut(.defaultAction) } }.padding(20).frame(idealWidth: 700, idealHeight: 480) }
     private func comparison(_ title: String, _ text: String) -> some View { VStack(alignment: .leading) { Text(title).font(.headline); ScrollView { Text(text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }.padding(10).background(StudioTheme.panel, in: RoundedRectangle(cornerRadius: 8)) } }
+}
+
+/// The whole take as a bar: the parts kept are bright, the parts trimmed or cut are dim, with the playhead on top.
+/// Tap or drag along it to move through the take.
+private struct CutBar: View {
+    let plan: VideoCutPlan
+    let duration: TimeInterval
+    let playhead: TimeInterval
+    let cutFrom: TimeInterval?
+    let seek: (TimeInterval) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let x: (TimeInterval) -> CGFloat = { duration > 0 ? CGFloat($0 / duration) * width : 0 }
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.12))
+                ForEach(Array(plan.keptRanges.enumerated()), id: \.offset) { _, range in
+                    RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.85))
+                        .frame(width: max(2, x(range.upperBound) - x(range.lowerBound)))
+                        .offset(x: x(range.lowerBound))
+                }
+                if let cutFrom {
+                    let low = min(cutFrom, playhead), high = max(cutFrom, playhead)
+                    Rectangle().fill(Color.orange.opacity(0.6)).frame(width: max(2, x(high) - x(low))).offset(x: x(low))
+                }
+                Capsule().fill(.white).frame(width: 3).offset(x: min(max(0, x(playhead) - 1.5), width - 3))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                guard width > 0 else { return }
+                seek(min(max(0, Double(value.location.x / width) * duration), duration))
+            })
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Trim timeline")
+        .accessibilityValue("Keeps \(CaptionTime.format(plan.keptDuration)) of \(CaptionTime.format(duration))")
+    }
 }

@@ -68,9 +68,26 @@ struct CaptionSegment: Codable, Equatable, Identifiable, Sendable {
 
     mutating func updateTranscript(_ newText: String) {
         guard newText != text else { return }
-        let existingTokens = text.captionTokens
         text = newText
-        if existingTokens != newText.captionTokens, !timedWords.isEmpty { timingStatus = .needsReview }
+        guard !timedWords.isEmpty else { return }
+        // Keep each word lighting up as it is said: the words take over the times of the words they replace.
+        let tokens = newText.split(whereSeparator: \.isWhitespace).map(String.init)
+        let old = timedWords.sorted { $0.order < $1.order }
+        if tokens.isEmpty { timedWords = []; return }
+        if tokens.count == old.count {
+            timedWords = zip(old, tokens).enumerated().map { index, pair in var word = pair.0; word.text = pair.1; word.order = index; return word }
+        } else {
+            // A word added or taken out: the new words share the time the old ones took, by length.
+            let start = old.first?.startTime ?? startTime, end = max(start + 0.05, old.last?.endTime ?? endTime)
+            let weights = tokens.map { Double(max(1, $0.count)) }, total = weights.reduce(0, +)
+            var cursor = start
+            timedWords = tokens.enumerated().map { index, token in
+                let length = (end - start) * weights[index] / total
+                defer { cursor += length }
+                return TimedCaptionWord(startTime: cursor, endTime: cursor + length, text: token, confidence: nil, order: index)
+            }
+        }
+        timingStatus = .aligned
     }
 
     private enum CodingKeys: String, CodingKey { case id, startTime, endTime, text, confidence, order, timedWords, source, styleOverride, animationOverride, timingStatus }
