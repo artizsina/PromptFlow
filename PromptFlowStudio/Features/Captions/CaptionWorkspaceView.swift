@@ -590,7 +590,12 @@ struct CaptionWorkspaceView: View {
                 let recognized = transcript.orderedSegments.flatMap(\.timedWords)
                 let alignment = ScriptAlignmentService().align(scriptDocument: scriptDocument, recognizedWords: recognized)
                 editing.replaceAll(with: CaptionSegmentationService().segment(document: alignment.document, settings: segmentationSettings, source: .prompterScript)); session.alignmentStatus = alignment.unalignedWordCount == 0 ? .aligned : .needsReview; saveTrack(source: .alignedPrompterScript)
-            } else { editing.replaceAll(with: CaptionSegmentationService().segment(document: transcript, settings: segmentationSettings, source: .autoCaption)); saveTrack(source: .speechRecognition) }
+            } else {
+                // What was said, word for word; words that are also in the script take its spelling.
+                let heard = transcript.orderedSegments.flatMap { $0.timedWords.sorted { $0.order < $1.order } }
+                let said = SpeechTranscriptionService.document(from: TakeCaptionMaker.saidWords(heard: heard, script: session.scriptSnapshot))
+                editing.replaceAll(with: CaptionSegmentationService().segment(document: said, settings: segmentationSettings, source: .autoCaption)); saveTrack(source: .speechRecognition)
+            }
             session.transcriptionStatus = .completed; persist()
         } catch { session.transcriptionStatus = speech.status; if alignToScript { session.alignmentStatus = speech.status == .cancelled ? .notRequested : .failed }; errorMessage = error.localizedDescription; persist() }
         isWorking = false

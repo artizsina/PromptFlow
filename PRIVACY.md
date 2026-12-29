@@ -28,7 +28,7 @@ These are stored in the app's own storage on your device. They are included in y
 
 **While you record**, SelfiePrompt listens so it can light up each script word as you say it, and saves when each word was said with the take to time its captions. This uses Apple's speech recognition **on your device only**. That audio is never sent anywhere. If your device can't recognize your language offline, there is no highlighting.
 
-**Captions from your voice** (From My Voice, and Match My Script to My Voice) use Apple's speech recognition to turn a take's audio into captions. A take recorded without a script gets its captions from your voice as soon as you stop recording.
+**Captions from your voice** (From My Voice, and Match My Script to My Voice) use Apple's speech recognition to turn a take's audio into captions. Each take gets its captions from your voice as soon as you stop recording, so they show what you actually said.
 
 - On iOS 26 and later, this uses Apple's on-device speech model. The model for your language is downloaded from Apple once, if it is not on your device yet. Your audio is processed **on your device** and is not sent anywhere.
 - For languages your device can recognize offline, the audio is processed **on your device** and is not sent anywhere.
