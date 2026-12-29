@@ -171,11 +171,13 @@ struct TranscriptAccumulator: Sendable {
     }
 
     /// Captions for a take, from what was said in it: the words as heard, and the same words split into captions.
-    func voiceCaptions(for videoURL: URL, locale: Locale, settings: CaptionSegmentationSettings) async throws -> (heard: CaptionDocument, captions: CaptionDocument) {
+    /// With a script, words said from the script take its spelling; words said off the script stay as heard.
+    func voiceCaptions(for videoURL: URL, locale: Locale, settings: CaptionSegmentationSettings, script: String = "") async throws -> (heard: CaptionDocument, captions: CaptionDocument) {
         let audioURL = try await MediaImportService().extractAudio(from: videoURL)
         defer { try? FileManager.default.removeItem(at: audioURL) }
         let heard = try await transcribeAudio(at: audioURL, locale: locale)
-        return (heard, CaptionSegmentationService().segment(document: heard, settings: settings, source: .autoCaption))
+        let said = Self.document(from: TakeCaptionMaker.saidWords(heard: heard.orderedSegments.flatMap { $0.timedWords.sorted { $0.order < $1.order } }, script: script))
+        return (heard, CaptionSegmentationService().segment(document: said, settings: settings, source: .autoCaption))
     }
 
     func cancel() { recognitionTask?.cancel(); recognitionTask = nil; status = .cancelled }

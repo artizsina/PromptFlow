@@ -115,11 +115,16 @@ struct ScriptWord: Equatable, Sendable {
         guard pass == generation, isListening else { return }
         let now = Date.now.timeIntervalSince(startedAt)
         var position = baseCount
+        var previousKey = ""
         for segment in segments {
             let key = Self.key(segment.text)
+            defer { if !key.isEmpty { previousKey = key } }
             guard !key.isEmpty, position < words.count else { continue }
             let window = position..<min(words.count, position + 8)
-            guard let match = window.first(where: { Self.matches(words[$0].key, key) }) else { continue }
+            // After going off the script, or skipping part of it, two words in a row that match the script further on
+            // pick up from there, so highlighting carries on instead of waiting at the old place.
+            guard let match = window.first(where: { Self.matches(words[$0].key, key) })
+                    ?? Self.rejoin(words, from: window.upperBound, previous: previousKey, current: key) else { continue }
             let time = segment.timestamp > 0 ? baseTime + segment.timestamp : max(0, now - 0.35)
             for skipped in position..<match where wordTimes[skipped] == nil { wordTimes[skipped] = time }
             if wordTimes[match] == nil { wordTimes[match] = time }
@@ -134,6 +139,12 @@ struct ScriptWord: Equatable, Sendable {
             current.listener?.finish(); current.listener = nil
             if quickFailures < 3 { beginPass() } else { isListening = false }
         }
+    }
+
+    /// The first place after `start` where the script has `previous` then `current`, both exact and not both tiny words.
+    static func rejoin(_ words: [ScriptWord], from start: Int, previous: String, current: String) -> Int? {
+        guard !previous.isEmpty, previous.count + current.count >= 6, start < words.count else { return nil }
+        return (max(start, 1)..<words.count).first { words[$0].key == current && words[$0 - 1].key == previous }
     }
 
     /// Close enough to count as the same word: equal, or one letter off in a longer word.

@@ -72,6 +72,36 @@ enum TakeCaptionMaker {
         return CaptionDocument(segments: segments)
     }
 
+    /// Captions of what was actually said: every word heard, in order and at its time.
+    /// Where a heard word is also in the script, at the same place in the order, the script's spelling is used,
+    /// so names keep their capitals and lines keep their punctuation. Words said off the script stay as heard.
+    static func saidWords(heard: [TimedCaptionWord], script: String) -> [TimedCaptionWord] {
+        let scriptWords = script.split(whereSeparator: \.isWhitespace).map(String.init).filter { !matchKey($0).isEmpty }
+        guard !heard.isEmpty, !scriptWords.isEmpty else { return heard }
+        let a = heard.map { matchKey($0.text) }, b = scriptWords.map(matchKey)
+        let n = a.count, m = b.count
+        // Longest common run of words, kept in one flat table.
+        var table = [Int32](repeating: 0, count: (n + 1) * (m + 1))
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                table[i * (m + 1) + j] = a[i] == b[j] && !a[i].isEmpty
+                    ? table[(i + 1) * (m + 1) + j + 1] + 1
+                    : max(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1])
+            }
+        }
+        var result = heard
+        var i = 0, j = 0
+        while i < n && j < m {
+            if a[i] == b[j] && !a[i].isEmpty { result[i].text = scriptWords[j]; i += 1; j += 1 }
+            else if table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1] { i += 1 }
+            else { j += 1 }
+        }
+        return result
+    }
+
+    /// A word as compared with the script: lowercase letters and digits only.
+    static func matchKey(_ word: String) -> String { String(word.lowercased().filter { $0.isLetter || $0.isNumber }) }
+
     private static func leadingWords(of script: String, count: Int) -> String {
         var remaining = count
         var lines: [String] = []
