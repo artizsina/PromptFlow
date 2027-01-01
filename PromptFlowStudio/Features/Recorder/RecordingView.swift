@@ -77,6 +77,7 @@ struct RecordingView: View {
             else { LinearGradient(colors: [Color(white: 0.1), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         }
         .overlay { if case let .countingDown(value) = engine.state { Text("\(value)").font(.system(size: 110, weight: .bold)).foregroundStyle(.white).shadow(radius: 8).accessibilityLabel("Starting in \(value)") } }
+        .prompterKeys(speed: $speed) { engine.toggle() }
         .task { engine.speed = speed; setIdleTimerDisabled(true); await model.prepare() }
         .onChange(of: speed) { _, value in engine.speed = value; if model.tracker.isTracking { model.tracker.record(.scrollSpeedChanged, position: scriptPosition, speed: value) } }
         .onChange(of: engine.offset) { model.tracker.recordPosition(scriptPosition) }
@@ -89,8 +90,8 @@ struct RecordingView: View {
         VStack(spacing: 10) {
             Text(statusText).font(.callout).multilineTextAlignment(.center)
             if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(StudioTheme.warning) }
-            HStack { Image(systemName: "hare").accessibilityHidden(true); Slider(value: $speed, in: 10...120).accessibilityLabel("Scroll speed"); Image(systemName: "textformat.size").accessibilityHidden(true); Slider(value: $fontSize, in: 20...60).accessibilityLabel("Text size") }
-            HStack { Image(systemName: "square.on.square.dashed").accessibilityHidden(true); Slider(value: $scriptBackground, in: 0...1).accessibilityLabel("Script background").accessibilityValue("\(Int((scriptBackground * 100).rounded())) percent dark"); Image(systemName: "square.fill").accessibilityHidden(true) }
+            SpeedStepper(speed: $speed)
+            HStack { Image(systemName: "textformat.size").accessibilityHidden(true); Slider(value: $fontSize, in: 20...60).accessibilityLabel("Text size"); Image(systemName: "square.on.square.dashed").accessibilityHidden(true); Slider(value: $scriptBackground, in: 0...1).accessibilityLabel("Script background").accessibilityValue("\(Int((scriptBackground * 100).rounded())) percent dark") }
             if model.camera != nil { RecordingBackdropPicker(background: $greenScreenBackground, showsBackground: $showsBackground).disabled(isRecording || recordsAfterCountdown) }
             HStack {
                 StudioIconButton(systemImage: "xmark", label: "Close recorder") { dismiss() }.disabled(isRecording).keyboardShortcut(.cancelAction)
