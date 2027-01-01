@@ -38,6 +38,12 @@ struct CaptionWorkspaceView: View {
     @State private var cutFrom: TimeInterval?
     @State private var confirmingCut = false
     @AppStorage("captionSize") private var captionSize = 1.0
+    /// How much of the screen the tools panel takes, as you dragged it; 0 is the starting size.
+    @AppStorage("editorPanelShare") private var panelShare = 0.0
+    /// The video on the right and the tools on the left, after pulling the panel all the way up.
+    @AppStorage("editorSplit") private var splitScreen = false
+    /// The panel's height while its handle is being dragged.
+    @State private var draggedPanelHeight: CGFloat?
     /// The open take's look and green screen, saved on the take itself.
     @State private var effects = VideoEffects()
     @AppStorage("captionStyleName") private var captionStyleName = CaptionPreset.builtIns.first?.name ?? ""
@@ -80,20 +86,34 @@ struct CaptionWorkspaceView: View {
     /// then the chosen tool's panel and the Words, Style and Effects tools at the bottom.
     private var panels: some View {
         GeometryReader { geometry in
-            let panelHeight = max(112, geometry.size.height * 0.1)
+            let limits = panelLimits(for: geometry.size.height)
+            let panelHeight = draggedPanelHeight ?? min(limits.upperBound, max(limits.lowerBound, panelShare > 0 ? geometry.size.height * panelShare : limits.lowerBound))
+            let showsTools = hasCaptions && !isWorking && errorMessage == nil
             VStack(spacing: 10) {
-                if playback.url != nil {
+                if playback.url != nil && showsTools && splitScreen {
                     topBar
-                    TakeStage(playback: playback, document: editing.document, preset: shownPreset, aspect: videoAspect, isVoice: isVoiceTake, onCaptionTap: captionTapAction) {
-                        EmptyView()
-                    } trailing: {
-                        EmptyView()
+                    // Tools on the left, the take on the right, each the full height.
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 10) {
+                            splitHandle
+                            GeometryReader { column in tabContent(height: max(120, column.size.height)) }
+                            tabRow
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(spacing: 8) {
+                            stage
+                            timeRow
+                        }
+                        .frame(width: min(geometry.size.width * 0.4, 340))
                     }
-                    .layoutPriority(1)
+                } else if playback.url != nil {
+                    topBar
+                    stage
                     timeRow
                     // A wide video leaves room over; the tools stay at the bottom, under your thumb.
                     Spacer(minLength: 0)
-                    if hasCaptions && !isWorking && errorMessage == nil {
+                    if showsTools {
+                        panelHandle(height: panelHeight, limits: limits, total: geometry.size.height)
                         tabContent(height: panelHeight)
                         tabRow
                     } else {
@@ -109,6 +129,58 @@ struct CaptionWorkspaceView: View {
             .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 8)
             .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
+    }
+
+    private var stage: some View {
+        TakeStage(playback: playback, document: editing.document, preset: shownPreset, aspect: videoAspect, isVoice: isVoiceTake, onCaptionTap: captionTapAction) {
+            EmptyView()
+        } trailing: {
+            EmptyView()
+        }
+        .layoutPriority(1)
+    }
+
+    /// The smallest and largest the tools panel can be; the video keeps the rest.
+    private func panelLimits(for total: CGFloat) -> ClosedRange<CGFloat> {
+        let smallest = max(112, total * 0.1)
+        return smallest...max(smallest, total * 0.6)
+    }
+
+    /// A bar to drag: up makes the tools taller and the video smaller, down the other way.
+    /// Pulled past the top, the screen splits, with the video on the right. Double-tap goes back to the starting size.
+    private func panelHandle(height: CGFloat, limits: ClosedRange<CGFloat>, total: CGFloat) -> some View {
+        Capsule().fill(.white.opacity(0.45)).frame(width: 44, height: 5)
+            .frame(maxWidth: .infinity, minHeight: 22).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { value in
+                    let start = panelShare > 0 ? min(limits.upperBound, max(limits.lowerBound, total * panelShare)) : limits.lowerBound
+                    draggedPanelHeight = min(limits.upperBound, max(limits.lowerBound, start - value.translation.height))
+                    if start - value.translation.height > limits.upperBound + 60 { draggedPanelHeight = nil; withAnimation(.snappy) { splitScreen = true } }
+                }
+                .onEnded { _ in
+                    if let draggedPanelHeight, total > 0 { panelShare = Double(draggedPanelHeight / total) }
+                    draggedPanelHeight = nil
+                })
+            .onTapGesture(count: 2) { withAnimation(.snappy) { panelShare = 0 } }
+            .accessibilityElement().accessibilityLabel("Resize tools")
+            .accessibilityAdjustableAction { direction in
+                let step = 0.08
+                switch direction {
+                case .increment: panelShare = min(0.6, max(0.1, panelShare) + step)
+                case .decrement: panelShare = max(0, panelShare - step)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Video on the Right") { splitScreen = true }
+    }
+
+    /// In split screen, a button to put the tools back under the video.
+    private var splitHandle: some View {
+        Button { withAnimation(.snappy) { splitScreen = false } } label: {
+            Label("Video on Top", systemImage: "rectangle.split.1x2").font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12).frame(height: 30).background(.white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Back on the left, Save on the right, and the take you are editing in the middle.

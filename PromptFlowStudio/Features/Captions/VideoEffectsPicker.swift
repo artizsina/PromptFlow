@@ -152,9 +152,16 @@ struct VideoEffectsPicker: View {
     }
 
     private func slider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 10) {
-            Text(title).font(.callout).lineLimit(1).frame(width: 132, alignment: .leading)
-            Slider(value: value, in: range).accessibilityLabel(title)
+        // In a narrow column, such as split screen, the name goes above its slider.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                Text(title).font(.callout).lineLimit(1).frame(width: 132, alignment: .leading)
+                Slider(value: value, in: range).frame(minWidth: 140).accessibilityLabel(title)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout).lineLimit(1)
+                Slider(value: value, in: range).accessibilityLabel(title)
+            }
         }
     }
 
