@@ -218,9 +218,11 @@ final class BackdropSource: @unchecked Sendable {
 }
 
 /// Finds the person in each frame with Vision and returns a mask of them.
-/// One instance is used for a whole video, so the mask stays steady from frame to frame.
+/// One instance is used for a whole video, and its frames go through one sequence handler,
+/// so Vision can keep the mask steady from frame to frame.
 final class PersonCutout: @unchecked Sendable {
     private let request: VNGeneratePersonSegmentationRequest
+    private let sequence = VNSequenceRequestHandler()
     private let lock = NSLock()
 
     /// `accurate` for saving a video, `balanced` for playing it back live.
@@ -233,11 +235,24 @@ final class PersonCutout: @unchecked Sendable {
     /// A grayscale mask the size of `image`: white where the person is, black elsewhere. Nil if Vision fails.
     func mask(for image: CIImage) -> CIImage? {
         lock.lock(); defer { lock.unlock() }
-        let handler = VNImageRequestHandler(ciImage: image, options: [:])
-        guard (try? handler.perform([request])) != nil, let buffer = request.results?.first?.pixelBuffer else { return nil }
-        let mask = CIImage(cvPixelBuffer: buffer)
+        guard (try? sequence.perform([request], on: image)) != nil, let buffer = request.results?.first?.pixelBuffer else { return nil }
+        // Read as plain numbers, with no color conversion, so the cut-off points below mean what they say.
+        let mask = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
         // Vision returns a smaller mask; stretch it over the frame.
         let scaled = mask.transformed(by: CGAffineTransform(scaleX: image.extent.width / mask.extent.width, y: image.extent.height / mask.extent.height))
-        return scaled.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY))
+        return Self.firmed(scaled.transformed(by: CGAffineTransform(translationX: image.extent.minX, y: image.extent.minY)))
+    }
+
+    /// Where Vision is unsure, its mask is gray, and the room behind you shows through faintly.
+    /// Those parts are pushed to fully in or fully out (below 40% is dropped, above 73% is kept),
+    /// then the edge is softened by a pixel or two so it doesn't look cut with scissors.
+    static func firmed(_ mask: CIImage) -> CIImage {
+        let gain: CGFloat = 3, bias: CGFloat = -1.2
+        let hard = mask.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: gain, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: gain, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0),
+        ]).applyingFilter("CIColorClamp")
+        return hard.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 1.5]).cropped(to: mask.extent)
     }
 }
